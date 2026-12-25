@@ -552,7 +552,7 @@ $("filter-toggle").addEventListener("click", (event) => {
   const button = event.currentTarget;
   const expanded = button.getAttribute("aria-expanded") === "false";
   button.setAttribute("aria-expanded", String(expanded));
-  button.textContent = expanded ? "收起筛选" : "更多筛选";
+  button.textContent = expanded ? "收起" : "筛选";
 });
 $("reset").addEventListener("click", () => {
   $("keyword").value = "";
