@@ -52,17 +52,33 @@ function renderRows(items) {
   $("result-count").textContent = `${state.total || items.length} 个产品`;
   $("empty").hidden = items.length > 0;
   $("product-rows").innerHTML = items.map((item) => `
-    <tr role="row">
-      <td class="product-identity" role="cell"><div class="product-name">${escapeHtml(item.name)}</div><div class="product-code">${escapeHtml(item.productCode)}</div></td>
-      <td role="cell"><span class="card-label" aria-hidden="true">发行机构</span>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
-      <td role="cell"><span class="card-label" aria-hidden="true">风险 / 持有期</span><span class="risk-pill">${escapeHtml(item.riskLevel)}</span><span class="subtle">${escapeHtml(item.holdingDays)}天</span></td>
-      <td role="cell"><span class="card-label" aria-hidden="true">最新净值</span><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></td>
-      <td role="cell"><span class="card-label" aria-hidden="true">近7日年化</span><span class="return">${formatPercent(item.annualized7d)}</span></td>
-      <td role="cell"><span class="card-label" aria-hidden="true">近30日年化</span><span class="return">${formatPercent(item.annualized30d)}</span></td>
-      <td role="cell"><span class="card-label" aria-hidden="true">净值日期</span><span>${escapeHtml(item.latestNavDate || "-")}</span><span class="freshness ${escapeHtml(item.freshness)}">${escapeHtml(freshnessLabel(item))}</span></td>
-      <td class="product-action" role="cell"><button class="details-button" data-id="${escapeHtml(item.id)}">查看详情</button></td>
+    <tr>
+      <td><div class="product-name">${escapeHtml(item.name)}</div><div class="product-code">${escapeHtml(item.productCode)}</div></td>
+      <td>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
+      <td><span class="risk-pill">${escapeHtml(item.riskLevel)}</span><span class="subtle">${escapeHtml(item.holdingDays)}天</span></td>
+      <td><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></td>
+      <td><span class="return">${formatPercent(item.annualized7d)}</span></td>
+      <td><span class="return">${formatPercent(item.annualized30d)}</span></td>
+      <td><span>${escapeHtml(item.latestNavDate || "-")}</span><span class="freshness ${escapeHtml(item.freshness)}">${escapeHtml(freshnessLabel(item))}</span></td>
+      <td><button class="details-button" data-id="${escapeHtml(item.id)}">查看详情</button></td>
     </tr>`).join("");
-  document.querySelectorAll(".details-button").forEach((button) => button.addEventListener("click", () => showDetail(button.dataset.id)));
+
+  const today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Shanghai"}).format(new Date());
+  $("mobile-product-rows").innerHTML = items.map((item) => {
+    const inception = item.inceptionDate;
+    const age = /^\d{4}-\d{2}-\d{2}$/.test(inception) ? (Date.parse(today) - Date.parse(inception)) / 86400000 : NaN;
+    return `<tr data-id="${escapeHtml(item.id)}">
+      <th scope="row"><button type="button" class="mobile-product-name" aria-haspopup="dialog">${escapeHtml(item.name)}</button><span class="product-code">${escapeHtml(item.productCode)}</span></th>
+      <td class="mobile-return ${item.annualized7d < 0 ? "negative" : ""}">${formatPercent(item.annualized7d)}</td>
+      <td>—</td>
+      <td>${escapeHtml(item.latestNavDate || "—")}</td>
+      <td>—</td>
+      <td class="mobile-return ${item.annualized30d < 0 ? "negative" : ""}">${formatPercent(item.annualized30d)}</td>
+      <td>${age >= 0 ? `${age} 天` : "—"}</td>
+      <td>${escapeHtml(item.issuer || "—")}</td>
+      <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
+    </tr>`;
+  }).join("");
 }
 
 function renderPagination() {
@@ -446,6 +462,15 @@ mobilePreviewButton.addEventListener("click", () => {
   updateMobilePreview();
 });
 mobileViewport.addEventListener("change", updateMobilePreview);
+
+$("product-rows").addEventListener("click", (event) => {
+  const button = event.target.closest(".details-button");
+  if (button) showDetail(button.dataset.id);
+});
+$("mobile-product-rows").addEventListener("click", (event) => {
+  const row = event.target.closest("tr[data-id]");
+  if (row) showDetail(row.dataset.id);
+});
 
 $("keyword").addEventListener("input", () => {
   clearTimeout(productSearchTimer);

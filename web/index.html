@@ -48,7 +48,17 @@
 
       <section class="results" aria-label="产品列表">
         <div class="results-head"><div><p class="eyebrow">PRODUCT UNIVERSE</p><h2>净值型理财产品</h2></div><div class="result-controls"><span id="result-count" role="status">-</span><select id="sort"><option value="annualized30d">近30日年化</option><option value="annualized7d">近7日年化</option><option value="latestNav">单位净值</option><option value="holdingDays">持有期限</option><option value="latestNavDate">净值日期</option></select><button class="icon-button" id="refresh" title="刷新产品列表" aria-label="刷新产品列表">↻</button></div></div>
-        <div class="table-wrap" id="table-wrap"><table role="table" aria-label="净值型理财产品"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">产品</th><th scope="col" role="columnheader">发行机构</th><th scope="col" role="columnheader">风险 / 持有期</th><th scope="col" role="columnheader">最新净值</th><th scope="col" role="columnheader">近7日年化</th><th scope="col" role="columnheader">近30日年化</th><th scope="col" role="columnheader">净值日期</th><th scope="col" role="columnheader" aria-label="操作"></th></tr></thead><tbody id="product-rows" role="rowgroup"></tbody></table><div class="empty" id="empty" hidden>没有找到符合条件的产品</div></div>
+        <div class="table-wrap" id="table-wrap">
+          <table class="desktop-products" aria-label="净值型理财产品">
+            <thead><tr><th scope="col">产品</th><th scope="col">发行机构</th><th scope="col">风险 / 持有期</th><th scope="col">最新净值</th><th scope="col">近7日年化</th><th scope="col">近30日年化</th><th scope="col">净值日期</th><th scope="col" aria-label="操作"></th></tr></thead>
+            <tbody id="product-rows"></tbody>
+          </table>
+          <table class="mobile-products" aria-label="净值型理财产品">
+            <thead><tr><th scope="col">产品名称</th><th scope="col">7日年化</th><th scope="col">万收</th><th scope="col">净值日期</th><th scope="col">起息规则</th><th scope="col">30日年化</th><th scope="col">成立天数</th><th scope="col">发行机构</th><th scope="col">最短持有</th></tr></thead>
+            <tbody id="mobile-product-rows"></tbody>
+          </table>
+          <div class="empty" id="empty" hidden>没有找到符合条件的产品</div>
+        </div>
         <div class="table-foot"><span>数据仅供信息整理与分析，不构成投资建议。</span><span id="foot-source">来源状态读取中</span></div>
         <div class="pagination" id="pagination" hidden><button class="page-button" id="prev-page" title="上一页" aria-label="上一页">‹</button><div class="page-numbers" id="page-numbers"></div><button class="page-button" id="next-page" title="下一页" aria-label="下一页">›</button><span class="page-summary" id="page-summary"></span></div>
       </section>
