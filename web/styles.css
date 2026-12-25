@@ -15,6 +15,19 @@
 .filter-options { display: contents; }
 .filter-toggle, .card-label, .pagination[hidden] { display: none; }
 .monitor-row { overflow-wrap: anywhere; }
+.preview-toggle {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--navy);
+  white-space: nowrap;
+}
+.preview-toggle[aria-pressed="true"] { border-color: var(--navy); background: var(--navy); color: #fff; }
+.mobile-preview { --preview-width: 390px; background: #dce2e7; }
+.mobile-preview body { max-width: var(--preview-width); min-height: 100vh; margin-inline: auto; box-shadow: var(--shadow); }
+@media (max-width: 900px) {
+  .preview-toggle { display: none; }
+}
 @media (max-width: 560px) {
   .detail-monitor-form { grid-template-columns: 1fr 1fr; }
 }

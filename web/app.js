@@ -1,5 +1,9 @@
 const state = { maxHoldingDays: "", products: [], page: 1, pageSize: 50, pageCount: 1, total: 0 };
 const $ = (id) => document.getElementById(id);
+const mobileLayout = $("mobile-layout");
+const mobileViewport = window.matchMedia(mobileLayout.media);
+const mobilePreviewButton = $("mobile-preview");
+let mobilePreviewRequested = false;
 let syncTimer = null;
 let syncWasRunning = false;
 let monitorTimer = null;
@@ -10,6 +14,14 @@ const monitorAlertQueue = [];
 let activeMonitorAlert = null;
 let detailRequest;
 let detailMonitorProduct;
+
+function updateMobilePreview() {
+  const active = mobilePreviewRequested && !mobileViewport.matches;
+  document.documentElement.classList.toggle("mobile-preview", active);
+  mobileLayout.media = active ? "all" : mobileViewport.media;
+  mobilePreviewButton.setAttribute("aria-pressed", String(active));
+  mobilePreviewButton.textContent = active ? "返回电脑版" : "移动端预览";
+}
 
 function formatPercent(value) {
   return value == null ? "-" : `${(value * 100).toFixed(2)}%`;
@@ -119,7 +131,7 @@ async function loadProducts({page = state.page, reason = "load"} = {}) {
     renderSummary(payload.items);
     renderRows(payload.items);
     renderPagination();
-    if (reason === "page" && window.matchMedia("(max-width: 900px)").matches) {
+    if (reason === "page" && (mobileViewport.matches || mobilePreviewRequested)) {
       document.querySelector(".results-head").scrollIntoView({block: "start"});
     }
     $("as-of").textContent = `页面更新 ${new Date(payload.asOf).toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit"})}`;
@@ -428,6 +440,12 @@ async function startLatestSync() {
 }
 
 function resetPageAndLoad() { loadProducts({page: 1, reason: "filter"}); }
+
+mobilePreviewButton.addEventListener("click", () => {
+  mobilePreviewRequested = !mobilePreviewRequested;
+  updateMobilePreview();
+});
+mobileViewport.addEventListener("change", updateMobilePreview);
 
 $("keyword").addEventListener("input", () => {
   clearTimeout(productSearchTimer);

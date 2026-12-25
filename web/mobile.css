@@ -24,16 +24,18 @@
 .summary-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .summary-row > div { padding: 10px 16px; }
 .summary-row > div:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
+.summary-row > div:nth-child(2) { border-right: 0; }
 .summary-row strong { font-size: 17px; }
 .workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px 12px 24px; }
 
 .filters {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 8px;
   padding: 12px;
 }
 
-.filter-head { margin: 0; }
+.filter-head { grid-column: 1 / -1; margin: 0; }
 .filter-head .text-button { min-height: 40px; padding: 0 8px; }
 .filters label { margin: 0; min-width: 0; }
 .filter-toggle {
@@ -65,7 +67,7 @@
 
 .choice, .sync-button, .icon-button { min-height: 44px; }
 .icon-button { flex-shrink: 0; width: 44px; }
-.results-head { gap: 7px; }
+.results-head { align-items: start; flex-direction: column; gap: 7px; }
 .result-controls { width: 100%; gap: 8px; }
 .result-controls select { flex: 1; }
 
@@ -104,6 +106,7 @@
 .page-button { width: 64px; height: 44px; }
 
 .source-strip, .monitor-strip { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; gap: 14px; }
+.source-list { grid-template-columns: minmax(0, 1fr); }
 .source-item, .sync-status { overflow-wrap: anywhere; }
 .monitor-list { margin: 0; }
 .monitor-row {
@@ -123,12 +126,18 @@ dialog { width: min(700px, calc(100% - 20px)); max-height: calc(100dvh - 20px); 
 .dialog-head h2 { font-size: 17px; overflow-wrap: anywhere; }
 .detail-body, .alert-dialog-body { padding: 14px; overflow-wrap: anywhere; }
 .detail-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 14px; }
+.detail-meta div:nth-child(2) { border-right: 0; }
+.detail-meta div:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
 .chart-range-tabs { flex-wrap: wrap; }
 .chart-range-tab { height: 44px; padding: 0 9px; }
 .history-list { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
 .detail-monitor { margin: 0 14px 18px; overflow-wrap: anywhere; }
 .detail-monitor-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.detail-monitor-form .sync-button { grid-column: 1 / -1; }
 
-@media (min-width: 640px) {
+@media (640px <= width <= 900px) {
   #product-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.mobile-preview .intro-band h1 { font-size: 19px; }
+.mobile-preview dialog { width: calc(var(--preview-width) - 20px); }

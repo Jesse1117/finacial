@@ -7,13 +7,13 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/pagination.css">
   <link rel="stylesheet" href="/detail-status.css">
-  <link rel="stylesheet" href="/mobile.css" media="(max-width: 900px)">
+  <link rel="stylesheet" id="mobile-layout" href="/mobile.css" media="(max-width: 900px)">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">F</span><span>理财雷达</span></div>
     <nav aria-label="页面导航"><a class="active" href="#products">产品筛选</a><a href="#monitors">额度监测</a><a href="#sources">数据来源</a></nav>
-    <div class="topbar-meta"><span class="live-dot"></span><span id="as-of">读取中</span><button class="logout-button" id="logout" title="退出登录">退出</button></div>
+    <div class="topbar-meta"><span class="live-dot"></span><span id="as-of">读取中</span><button class="preview-toggle" id="mobile-preview" type="button" aria-label="移动端预览" aria-pressed="false">移动端预览</button><button class="logout-button" id="logout" title="退出登录">退出</button></div>
   </header>
 
   <main>
