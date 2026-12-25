@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -349,6 +350,29 @@ class FinanceStore:
         ]
         return sorted(history, key=nav_sort_key)
 
+    def unit_nav_on_dates(self, requests: list[tuple[str, str | None, str]]) -> dict[tuple[str, str], float]:
+        if not requests:
+            return {}
+        result = {}
+        batch_size = 300
+        with closing(self.connect()) as db:
+            for offset in range(0, len(requests), batch_size):
+                batch = requests[offset:offset + batch_size]
+                placeholders = ",".join("(?,?,?)" for _ in batch)
+                rows = db.execute(
+                    f"""WITH targets(cache_key, product_code, nav_date) AS (VALUES {placeholders})
+                        SELECT targets.cache_key, targets.nav_date, COALESCE(cache.unit_nav, history.unit_nav) AS unit_nav
+                        FROM targets
+                        LEFT JOIN nav_cache AS cache
+                          ON cache.cache_key = targets.cache_key AND cache.nav_date = targets.nav_date
+                        LEFT JOIN nav_history AS history
+                          ON history.product_code = targets.product_code AND history.nav_date = targets.nav_date""",
+                    [value for request in batch for value in request],
+                )
+                result.update({(row["cache_key"], row["nav_date"]): row["unit_nav"]
+                               for row in rows if row["unit_nav"] is not None})
+        return result
+
     def mark_full_success(self, cache_key: str, issuer: str, fund_code: str) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         with self.connect() as db:
@@ -424,14 +448,11 @@ class FinanceStore:
         return {"failedAt": row[0], "message": row[1] or "官网暂时限制访问"}
 
     def cached_history(self, cache_key: str) -> list[dict]:
-        now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db:
             rows = db.execute(
                 "SELECT nav_date,unit_nav,cumulative_nav,collected_at FROM nav_cache WHERE cache_key=? ORDER BY nav_date",
                 (cache_key,),
             ).fetchall()
-            if rows:
-                db.execute("UPDATE nav_cache_meta SET last_accessed_at=? WHERE cache_key=?", (now, cache_key))
         history = [
             {"date": normalize_nav_date(row["nav_date"]), "unitNav": row["unit_nav"], "cumulativeNav": row["cumulative_nav"], "collectedAt": row["collected_at"]}
             for row in rows

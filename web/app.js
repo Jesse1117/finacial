@@ -1,11 +1,12 @@
-const state = { maxHoldingDays: "", products: [], page: 1, pageSize: 50, pageCount: 1, total: 0 };
+const state = { sort: "annualized30d", order: "desc", maxHoldingDays: "", products: [], page: 1, pageSize: 50, pageCount: 1, total: 0 };
 const $ = (id) => document.getElementById(id);
 const mobileLayout = $("mobile-layout");
 const mobileViewport = window.matchMedia(mobileLayout.media);
 const mobilePreviewButton = $("mobile-preview");
+const productCodeMenu = $("product-code-menu");
+let productCodeTrigger;
+let productCopyTimer;
 let mobilePreviewRequested = false;
-let syncTimer = null;
-let syncWasRunning = false;
 let monitorTimer = null;
 let productSearchTimer;
 let productRequest;
@@ -16,6 +17,7 @@ let detailRequest;
 let detailMonitorProduct;
 
 function updateMobilePreview() {
+  closeProductCodeMenu();
   const active = mobilePreviewRequested && !mobileViewport.matches;
   document.documentElement.classList.toggle("mobile-preview", active);
   mobileLayout.media = active ? "all" : mobileViewport.media;
@@ -27,8 +29,88 @@ function formatPercent(value) {
   return value == null ? "-" : `${(value * 100).toFixed(2)}%`;
 }
 
+function dailyIncome(item) {
+  if ("incomePerTenThousand" in item) return item.incomePerTenThousand;
+  // Existing Windows packages still send the available NAV history.
+  const previousDay = new Date(`${item.latestNavDate}T00:00:00Z`);
+  if (!Number.isFinite(previousDay.getTime()) || !(item.latestNav > 0)) return null;
+  previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+  const previousDate = previousDay.toISOString().slice(0, 10);
+  const previousNav = item.navHistory?.find((nav) => nav.date === previousDate)?.unitNav;
+  return previousNav > 0 ? (item.latestNav - previousNav) / previousNav * 10_000 : null;
+}
+
+function formatDailyIncome(income) {
+  if (!Number.isFinite(income)) return "—";
+  if (Math.abs(income) < 0.005) return "0.00";
+  return `${income > 0 ? "+" : ""}${income.toFixed(2)}`;
+}
+
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[char]));
+}
+
+function closeProductCodeMenu(restoreFocus = false) {
+  if (!productCodeTrigger) return;
+  const trigger = productCodeTrigger;
+  productCodeTrigger = null;
+  productCodeMenu.hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  if (restoreFocus) trigger.focus({preventScroll: true});
+}
+
+function positionProductCodeMenu() {
+  const button = productCodeTrigger.getBoundingClientRect();
+  const cell = productCodeTrigger.closest("th").getBoundingClientRect();
+  const {clientWidth, clientHeight} = document.documentElement;
+  const {offsetWidth, offsetHeight} = productCodeMenu;
+  const below = button.bottom + 4;
+  const top = below + offsetHeight <= clientHeight - 8 ? below : button.top - offsetHeight - 4;
+  productCodeMenu.style.left = `${Math.max(8, Math.min(cell.left, clientWidth - offsetWidth - 8))}px`;
+  productCodeMenu.style.top = `${Math.max(8, top)}px`;
+}
+
+function toggleProductCodeMenu(trigger) {
+  if (trigger === productCodeTrigger) {
+    closeProductCodeMenu(true);
+    return;
+  }
+  closeProductCodeMenu();
+  productCodeTrigger = trigger;
+  $("manual-product-code").hidden = true;
+  $("product-code-value").value = trigger.closest("th").querySelector(".product-code").textContent;
+  trigger.setAttribute("aria-expanded", "true");
+  productCodeMenu.hidden = false;
+  positionProductCodeMenu();
+  $("copy-product-code").focus({preventScroll: true});
+}
+
+async function copyProductCode() {
+  const trigger = productCodeTrigger;
+  const input = $("product-code-value");
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(input.value);
+      copied = true;
+    }
+  } catch (_) {
+    // Try selection-based copying when clipboard access is denied.
+  }
+  if (trigger !== productCodeTrigger) return;
+  if (!copied) {
+    $("manual-product-code").hidden = false;
+    positionProductCodeMenu();
+    input.focus({preventScroll: true});
+    input.select();
+    try { copied = document.execCommand("copy"); } catch (_) { /* The selected code can be copied manually. */ }
+  }
+  if (!copied) return;
+  closeProductCodeMenu(true);
+  const status = $("product-copy-status");
+  status.textContent = "已复制产品代码";
+  clearTimeout(productCopyTimer);
+  productCopyTimer = setTimeout(() => { status.textContent = ""; }, 2500);
 }
 
 function freshnessLabel(item) {
@@ -49,13 +131,15 @@ function renderSummary(items) {
 }
 
 function renderRows(items) {
+  closeProductCodeMenu();
   $("result-count").textContent = `${state.total || items.length} 个产品`;
   $("empty").hidden = items.length > 0;
   $("product-rows").innerHTML = items.map((item) => `
     <tr>
       <td><div class="product-name">${escapeHtml(item.name)}</div><div class="product-code">${escapeHtml(item.productCode)}</div></td>
       <td>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
-      <td><span class="risk-pill">${escapeHtml(item.riskLevel)}</span><span class="subtle">${escapeHtml(item.holdingDays)}天</span></td>
+      <td><span class="risk-pill">${escapeHtml(item.riskLevel)}</span></td>
+      <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
       <td><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></td>
       <td><span class="return">${formatPercent(item.annualized7d)}</span></td>
       <td><span class="return">${formatPercent(item.annualized30d)}</span></td>
@@ -63,18 +147,20 @@ function renderRows(items) {
       <td><button class="details-button" data-id="${escapeHtml(item.id)}">查看详情</button></td>
     </tr>`).join("");
 
-  const today = new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Shanghai"}).format(new Date());
   $("mobile-product-rows").innerHTML = items.map((item) => {
-    const inception = item.inceptionDate;
-    const age = /^\d{4}-\d{2}-\d{2}$/.test(inception) ? (Date.parse(today) - Date.parse(inception)) / 86400000 : NaN;
+    const income = dailyIncome(item);
+    const productCode = escapeHtml(item.productCode);
+    const codeMenuButton = productCode ? `<button type="button" class="product-code-toggle" aria-label="产品代码操作" aria-controls="product-code-menu" aria-expanded="false">⋯</button>` : "";
     return `<tr data-id="${escapeHtml(item.id)}">
-      <th scope="row"><button type="button" class="mobile-product-name" aria-haspopup="dialog">${escapeHtml(item.name)}</button><span class="product-code">${escapeHtml(item.productCode)}</span></th>
+      <th scope="row">
+        <button type="button" class="mobile-product-name" aria-haspopup="dialog">${escapeHtml(item.name)}</button>
+        <div class="mobile-product-actions"><span class="product-code">${productCode}</span>${codeMenuButton}</div>
+      </th>
       <td class="mobile-return ${item.annualized7d < 0 ? "negative" : ""}">${formatPercent(item.annualized7d)}</td>
-      <td>—</td>
+      <td class="${Number.isFinite(income) && Math.abs(income) >= 0.005 ? `mobile-return${income < 0 ? " negative" : ""}` : ""}">${formatDailyIncome(income)}</td>
       <td>${escapeHtml(item.latestNavDate || "—")}</td>
-      <td>—</td>
       <td class="mobile-return ${item.annualized30d < 0 ? "negative" : ""}">${formatPercent(item.annualized30d)}</td>
-      <td>${age >= 0 ? `${age} 天` : "—"}</td>
+      <td>${item.ageDays == null ? "—" : `${item.ageDays} 天`}</td>
       <td>${escapeHtml(item.issuer || "—")}</td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
     </tr>`;
@@ -110,6 +196,7 @@ function showProductSearchPending(reason, page) {
         : "正在加载产品…";
   $("result-count").textContent = loadingText;
   $("table-wrap").setAttribute("aria-busy", "true");
+  for (const button of sortButtons) button.disabled = true;
   $("empty").hidden = true;
   if (loadingPage) $("page-summary").textContent = `正在加载第 ${page} 页…`;
   else $("pagination").hidden = true;
@@ -130,7 +217,8 @@ async function loadProducts({page = state.page, reason = "load"} = {}) {
   if (issuer) params.set("issuer", issuer);
   if (risk) params.set("risk", risk);
   if (state.maxHoldingDays) params.set("maxHoldingDays", state.maxHoldingDays);
-  params.set("sort", $("sort").value);
+  params.set("sort", state.sort);
+  params.set("order", state.order);
   params.set("page", page);
   params.set("pageSize", state.pageSize);
   try {
@@ -144,6 +232,7 @@ async function loadProducts({page = state.page, reason = "load"} = {}) {
     state.total = payload.total;
     state.page = payload.page;
     state.pageCount = payload.pageCount;
+    renderSortHeaders(params.get("sort"), params.get("order"));
     renderSummary(payload.items);
     renderRows(payload.items);
     renderPagination();
@@ -161,7 +250,10 @@ async function loadProducts({page = state.page, reason = "load"} = {}) {
       }
     }
   } finally {
-    if (!request.signal.aborted) $("table-wrap").setAttribute("aria-busy", "false");
+    if (!request.signal.aborted) {
+      $("table-wrap").setAttribute("aria-busy", "false");
+      for (const button of sortButtons) button.disabled = false;
+    }
   }
 }
 
@@ -245,7 +337,7 @@ async function showDetail(id) {
   detailRequest = request;
   setupDetailMonitor(null);
   $("detail-name").textContent = "正在读取本地净值...";
-  $("detail-content").innerHTML = "<div class='detail-body'><p class='subtle'>详情优先读取本地数据库；只有没有历史记录的产品才会访问官网。</p></div>";
+  $("detail-content").innerHTML = "<div class='detail-body'><p class='subtle'>正在读取产品详情…</p></div>";
   $("detail-dialog").showModal();
   try {
     const response = await fetch(`/api/products/${id}`);
@@ -254,29 +346,17 @@ async function showDetail(id) {
     if (!response.ok) throw new Error("detail request failed");
     const item = await response.json();
     if (detailRequest !== request || !$("detail-dialog").open) return;
-    const statusNote = item.historyStatus === "unavailable"
-      ? `<p class="dialog-warning">${item.historyMessage}</p>`
-      : `<p class="dialog-source">${item.historyMessage || "已读取净值数据"}</p>`;
-  $("detail-name").textContent = item.name;
-  const history = sortHistory(item.navHistory);
+    $("detail-name").textContent = item.name;
+    const history = sortHistory(item.navHistory);
     const recent = history.slice(-5);
-    $("detail-content").innerHTML = `<div class="detail-body"><div class="detail-meta"><div><span>登记编码</span><strong>${item.productCode}</strong></div><div><span>风险等级</span><strong>${item.riskLevel}</strong></div><div><span>最短持有期</span><strong>${item.holdingDays} 天</strong></div><div><span>单位净值</span><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></div></div><div class="chart-range-tabs" role="tablist" aria-label="净值曲线时间范围"><button class="chart-range-tab" type="button" role="tab" data-range="7" aria-selected="false">最近7天</button><button class="chart-range-tab" type="button" role="tab" data-range="30" aria-selected="false">最近30天</button><button class="chart-range-tab" type="button" role="tab" data-range="all" aria-selected="false">成立以来</button></div><div id="detail-chart">${makeChart(history)}</div><div class="history-list">${recent.map((nav) => `<div><span>${nav.date}</span><strong>${nav.unitNav.toFixed(4)}</strong></div>`).join("")}</div>${statusNote}<p class="dialog-source">来源：${item.source} · 净值日期：${item.latestNavDate} · 采集时间：${item.latestCollectedAt}</p></div>`;
+    $("detail-content").innerHTML = `<div class="detail-body"><div class="detail-meta"><div><span>登记编码</span><strong>${item.productCode}</strong></div><div><span>风险等级</span><strong>${item.riskLevel}</strong></div><div><span>最短持有期</span><strong>${item.holdingDays} 天</strong></div><div><span>单位净值</span><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></div></div><div class="chart-range-tabs" role="tablist" aria-label="净值曲线时间范围"><button class="chart-range-tab" type="button" role="tab" data-range="7" aria-selected="false">最近7天</button><button class="chart-range-tab" type="button" role="tab" data-range="30" aria-selected="false">最近30天</button><button class="chart-range-tab" type="button" role="tab" data-range="all" aria-selected="false">成立以来</button></div><div id="detail-chart">${makeChart(history)}</div><div class="history-list">${recent.map((nav) => `<div><span>${nav.date}</span><strong>${nav.unitNav.toFixed(4)}</strong></div>`).join("")}</div></div>`;
     setupChartRanges(history);
     setupDetailMonitor(item);
   } catch (error) {
     if (detailRequest !== request || !$("detail-dialog").open) return;
     $("detail-name").textContent = "读取失败";
-    $("detail-content").innerHTML = "<div class='detail-body'><p class='dialog-warning'>官网暂时无法响应，请稍后重试。列表中的最新净值不受影响。</p></div>";
+    $("detail-content").innerHTML = "<div class='detail-body'><p class='dialog-warning'>产品详情暂时无法读取，请稍后重试。</p></div>";
   }
-}
-
-async function loadSources() {
-  const response = await fetch("/api/sources");
-  if (response.status === 401) { window.location.replace("/login.html"); return; }
-  const payload = await response.json();
-  const latestRun = payload.runs?.at(-1);
-  $("source-list").innerHTML = payload.items.map((source) => `<div class="source-item"><span class="source-status">${source.status === "ready" ? "可同步" : source.status}</span><h3>${source.issuer}</h3><p>${source.mode} · ${source.message}</p></div>`).join("");
-  $("foot-source").textContent = latestRun ? `${payload.items.length} 个采集器已配置 · 最近导入 ${latestRun.imported_count} 个产品` : `${payload.items.length} 个采集器已配置`;
 }
 
 function monitorTime(value) {
@@ -398,61 +478,31 @@ async function pollMonitorAlerts() {
   } catch (_) { /* 服务暂时不可用时保留下一轮轮询 */ }
 }
 
-function renderSyncStatus(status) {
-  const panel = $("sync-status");
-  const running = Boolean(status?.running);
-  panel.hidden = false;
-  if (running) syncWasRunning = true;
-  if (!running && syncWasRunning) {
-    syncWasRunning = false;
-    Promise.all([loadProducts(), loadSources()]).catch(() => {});
-  }
-  $("sync-latest").disabled = running;
-  $("sync-now").disabled = running;
-  $("sync-latest").textContent = running && status?.mode === "latest" ? "当前净值更新中" : "只更新当前净值";
-  $("sync-now").textContent = running && status?.mode === "full" ? "全量更新中" : "全量更新";
-  $("sync-message").textContent = status?.message || "等待更新";
-  $("sync-percent").textContent = `${Math.round(status?.percent || 0)}%`;
-  $("sync-progress").style.width = `${Math.max(0, Math.min(100, status?.percent || 0))}%`;
-  $("sync-detail").textContent = running
-    ? status.phase === "history"
-      ? `${status.issuer || ""} · 历史补拉 ${status.historyDone || 0} / ${status.historyTargets || 0} 个产品${status.historyPending ? ` · 待处理 ${status.historyPending} 个` : ""} · 已写入 ${status.written || 0} 条`
-      : `${status.issuer || ""} · 第 ${status.page || 0} / ${status.pageCount || 0} 页 · 已读取 ${status.productCount || 0} 个产品 · ${status.written ? `已写入 ${status.written} 条` : "分页读取完成后统一写入"}`
-    : status?.lastFinishedAt ? `最近完成时间：${status.lastFinishedAt}` : "尚未开始更新";
-  if (running && !syncTimer) syncTimer = setInterval(loadSyncStatus, 1500);
-  if (!running && syncTimer) { clearInterval(syncTimer); syncTimer = null; }
-}
+const sortButtons = document.querySelectorAll(".sort-button");
 
-async function loadSyncStatus() {
-  try {
-    const response = await fetch("/api/sync-status");
-    if (response.status === 401) { window.location.replace("/login.html"); return; }
-    renderSyncStatus(await response.json());
-  } catch (_) { /* 服务重启时忽略一次轮询失败 */ }
-}
-
-async function startSync() {
-  try {
-    const response = await fetch("/api/sync", {method: "POST"});
-    if (response.status === 401) { window.location.replace("/login.html"); return; }
-    if (!response.ok && response.status !== 409) throw new Error("sync start failed");
-    renderSyncStatus({running: true, mode: "full", phase: "latest", message: "正在启动全量更新", percent: 0, page: 0, pageCount: 0, productCount: 0, written: 0, historyDone: 0, historyTargets: 0});
-    await loadSyncStatus();
-  } catch (_) {
-    renderSyncStatus({running: false, lastFinishedAt: new Date().toISOString(), message: "无法启动全量更新，请确认服务和登录状态", percent: 0});
+function renderSortHeaders(sort, order) {
+  for (const button of sortButtons) {
+    const header = button.closest("th");
+    if (button.dataset.sort === sort) {
+      header.setAttribute("aria-sort", order === "asc" ? "ascending" : "descending");
+    } else {
+      header.removeAttribute("aria-sort");
+    }
   }
 }
 
-async function startLatestSync() {
-  try {
-    const response = await fetch("/api/sync-latest", {method: "POST"});
-    if (response.status === 401) { window.location.replace("/login.html"); return; }
-    if (!response.ok && response.status !== 409) throw new Error("latest sync start failed");
-    renderSyncStatus({running: true, mode: "latest", phase: "latest", message: "正在启动当前净值更新", percent: 0, page: 0, pageCount: 0, productCount: 0, written: 0});
-    await loadSyncStatus();
-  } catch (_) {
-    renderSyncStatus({running: false, lastFinishedAt: new Date().toISOString(), message: "无法启动当前净值更新，请确认服务和登录状态", percent: 0});
-  }
+for (const button of sortButtons) {
+  button.addEventListener("click", () => {
+    if (button.disabled) return;
+    const field = button.dataset.sort;
+    if (state.sort === field) {
+      state.order = state.order === "asc" ? "desc" : "asc";
+    } else {
+      state.sort = field;
+      state.order = ["name", "issuer", "riskLevel", "holdingDays"].includes(field) ? "asc" : "desc";
+    }
+    resetPageAndLoad();
+  });
 }
 
 function resetPageAndLoad() { loadProducts({page: 1, reason: "filter"}); }
@@ -468,9 +518,26 @@ $("product-rows").addEventListener("click", (event) => {
   if (button) showDetail(button.dataset.id);
 });
 $("mobile-product-rows").addEventListener("click", (event) => {
+  const trigger = event.target.closest(".product-code-toggle");
+  if (trigger) {
+    toggleProductCodeMenu(trigger);
+    return;
+  }
   const row = event.target.closest("tr[data-id]");
   if (row) showDetail(row.dataset.id);
 });
+
+$("copy-product-code").addEventListener("click", copyProductCode);
+document.addEventListener("click", (event) => {
+  if (productCodeTrigger && !productCodeMenu.contains(event.target) && !productCodeTrigger.contains(event.target)) {
+    closeProductCodeMenu();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && productCodeTrigger) closeProductCodeMenu(true);
+});
+window.addEventListener("scroll", () => closeProductCodeMenu(), true);
+window.addEventListener("resize", () => closeProductCodeMenu());
 
 $("keyword").addEventListener("input", () => {
   clearTimeout(productSearchTimer);
@@ -480,7 +547,6 @@ $("keyword").addEventListener("input", () => {
 });
 $("issuer").addEventListener("change", resetPageAndLoad);
 $("risk").addEventListener("change", resetPageAndLoad);
-$("sort").addEventListener("change", resetPageAndLoad);
 $("refresh").addEventListener("click", () => loadProducts());
 $("filter-toggle").addEventListener("click", (event) => {
   const button = event.currentTarget;
@@ -501,8 +567,6 @@ $("prev-page").addEventListener("click", () => { if (state.page > 1) loadProduct
 $("next-page").addEventListener("click", () => { if (state.page < state.pageCount) loadProducts({page: state.page + 1, reason: "page"}); });
 $("close-dialog").addEventListener("click", () => $("detail-dialog").close());
 $("detail-dialog").addEventListener("click", (event) => { if (event.target === $("detail-dialog")) $("detail-dialog").close(); });
-$("sync-now").addEventListener("click", startSync);
-$("sync-latest").addEventListener("click", startLatestSync);
 $("monitor-form").addEventListener("submit", addMonitor);
 $("ack-monitor-alert").addEventListener("click", async () => {
   if (activeMonitorAlert) await fetch(`/api/monitor-alerts/${activeMonitorAlert.id}/ack`, {method:"POST"});
@@ -516,8 +580,6 @@ $("logout").addEventListener("click", async () => {
 });
 
 loadProducts();
-loadSources();
-loadSyncStatus();
 loadMonitors();
 pollMonitorAlerts();
 monitorTimer = setInterval(() => { loadMonitors().catch(() => {}); pollMonitorAlerts(); }, 5000);

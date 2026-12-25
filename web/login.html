@@ -11,15 +11,24 @@
     <section class="login-panel">
       <div class="brand"><span class="brand-mark">F</span><span>理财雷达</span></div>
       <p class="eyebrow">PRIVATE ACCESS</p>
-      <h1>登录后继续使用</h1>
+      <h1 id="auth-title">登录后继续使用</h1>
       <p class="intro">当前网站仅对白名单用户开放。</p>
-      <form id="login-form">
+      <form id="login-form" method="post" action="/api/login">
         <label>用户名<input id="username" name="username" autocomplete="username" required autofocus></label>
         <label>密码<input id="password" name="password" type="password" autocomplete="current-password" required></label>
         <button type="submit" id="login-button">登录</button>
         <p class="error" id="login-error" role="alert" hidden></p>
       </form>
-      <p class="setup-note" id="setup-note" hidden>尚未配置白名单账号，请在运行服务的电脑上创建用户。</p>
+      <form id="register-form" method="post" action="/api/register" hidden>
+        <label>白名单用户名<input id="register-username" name="username" autocomplete="username" required></label>
+        <label>密码（至少 8 位）<input id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>确认密码<input id="register-confirm" type="password" autocomplete="new-password" required></label>
+        <button type="submit" id="register-button">注册</button>
+        <p class="error" id="register-error" role="alert" hidden></p>
+      </form>
+      <p class="success" id="register-success" role="status" hidden></p>
+      <button type="button" class="auth-switch" id="auth-switch" aria-controls="register-form" aria-expanded="false">注册账号</button>
+      <p class="setup-note" id="setup-note" hidden>尚未配置白名单账号，请联系管理员添加。</p>
     </section>
   </main>
   <script src="/login.js"></script>

@@ -18,14 +18,7 @@
 .topbar nav a { min-height: 44px; justify-content: center; white-space: nowrap; }
 .topbar-meta { grid-column: 2; grid-row: 1; }
 .topbar .logout-button { min-height: 44px; }
-.intro-band { padding: 20px 16px; }
-.intro-band h1 { font-size: clamp(19px, 4.5vw, 25px); }
-.coverage { display: none; }
-.summary-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.summary-row > div { padding: 10px 16px; }
-.summary-row > div:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
-.summary-row > div:nth-child(2) { border-right: 0; }
-.summary-row strong { font-size: 17px; }
+.intro-band, .summary-row { display: none; }
 .workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px 12px 24px; }
 
 .filters {
@@ -57,7 +50,7 @@
   padding-top: 12px;
 }
 
-.filter-options fieldset, .filter-note { grid-column: 1 / -1; min-width: 0; margin: 0; }
+.filter-options fieldset { grid-column: 1 / -1; min-width: 0; margin: 0; }
 .choice-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .filters input, .filters select, .result-controls select, .detail-monitor-form input, .detail-monitor-form select {
   min-width: 0;
@@ -69,7 +62,6 @@
 .icon-button { flex-shrink: 0; width: 44px; }
 .results-head { align-items: start; flex-direction: column; gap: 7px; }
 .result-controls { width: 100%; gap: 8px; }
-.result-controls select { flex: 1; }
 
 .table-wrap { border-radius: 10px; box-shadow: none; }
 .desktop-products { display: none; }
@@ -98,6 +90,7 @@
 .mobile-products tbody th { height: auto; background: var(--paper); border-color: #edf0f2; white-space: normal; }
 .mobile-products tbody tr:nth-child(even) > * { background: #f7f9fa; }
 .mobile-products td { min-width: 78px; text-align: center; font-variant-numeric: tabular-nums; }
+.mobile-products .sort-button { min-height: 28px; }
 .mobile-products thead th:not(:first-child) { text-align: center; }
 .mobile-product-name {
   display: block;
@@ -113,6 +106,42 @@
 }
 
 .mobile-products .product-code { display: block; font-weight: 400; overflow-wrap: anywhere; }
+.mobile-product-actions { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.product-code-toggle, .product-code-menu button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--navy);
+}
+.product-code-toggle { flex: 0 0 34px; min-height: 36px; padding: 0; font-size: 18px; line-height: 1; }
+.product-code-toggle[aria-expanded="true"], .product-code-menu button:focus-visible { background: var(--soft); }
+.product-code-menu {
+  position: fixed;
+  z-index: 5;
+  width: 168px;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.product-code-menu button { width: 100%; min-height: 44px; border: 0; text-align: left; padding: 0 10px; }
+.manual-product-code { padding: 6px 10px; color: var(--muted); font-size: 12px; }
+.manual-product-code:not([hidden]) { display: block; }
+.manual-product-code input { width: 100%; margin-top: 4px; font-size: 16px; }
+.product-copy-status:not(:empty) {
+  position: fixed;
+  z-index: 5;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: var(--navy);
+  color: white;
+  pointer-events: none;
+}
 .mobile-return { color: #a2354a; font-weight: 600; }
 .mobile-return.negative { color: var(--green); }
 .empty { padding: 24px 12px; background: var(--paper); }
@@ -122,9 +151,7 @@
 .page-summary { order: -1; flex-basis: 100%; margin: 0; text-align: center; }
 .page-button { width: 64px; height: 44px; }
 
-.source-strip, .monitor-strip { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; gap: 14px; }
-.source-list { grid-template-columns: minmax(0, 1fr); }
-.source-item, .sync-status { overflow-wrap: anywhere; }
+.monitor-strip { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; gap: 14px; }
 .monitor-list { margin: 0; }
 .monitor-row {
   min-width: 0;
@@ -152,5 +179,4 @@ dialog { width: min(700px, calc(100% - 20px)); max-height: calc(100dvh - 20px); 
 .detail-monitor-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .detail-monitor-form .sync-button { grid-column: 1 / -1; }
 
-.mobile-preview .intro-band h1 { font-size: 19px; }
 .mobile-preview dialog { width: calc(var(--preview-width) - 20px); }

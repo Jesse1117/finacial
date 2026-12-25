@@ -12,7 +12,7 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">F</span><span>理财雷达</span></div>
-    <nav aria-label="页面导航"><a class="active" href="#products">产品筛选</a><a href="#monitors">额度监测</a><a href="#sources">数据来源</a></nav>
+    <nav aria-label="页面导航"><a class="active" href="#products">产品筛选</a><a href="#monitors">额度监测</a></nav>
     <div class="topbar-meta"><span class="live-dot"></span><span id="as-of">读取中</span><button class="preview-toggle" id="mobile-preview" type="button" aria-label="移动端预览" aria-pressed="false">移动端预览</button><button class="logout-button" id="logout" title="退出登录">退出</button></div>
   </header>
 
@@ -42,28 +42,45 @@
           <label>发行机构<select id="issuer"><option value="">全部机构</option><option>交银理财</option><option>中银理财</option><option>浦银理财</option><option>宁波银行</option></select></label>
           <label>风险等级<select id="risk"><option value="">全部风险</option><option value="R1">R1 低风险</option><option value="R2">R2 中低风险</option><option value="R3">R3 中风险</option></select></label>
           <fieldset><legend>最短持有期</legend><div class="choice-grid"><button data-days="" class="choice selected">不限</button><button data-days="7" class="choice">≤ 7天</button><button data-days="30" class="choice">≤ 30天</button><button data-days="90" class="choice">≤ 90天</button></div></fieldset>
-          <div class="filter-note"><span class="note-icon">i</span><p>列表与详情优先读取本地数据库；风控期间可只更新当前净值，不请求历史接口。</p></div>
         </div>
       </aside>
 
       <section class="results" aria-label="产品列表">
-        <div class="results-head"><div><p class="eyebrow">PRODUCT UNIVERSE</p><h2>净值型理财产品</h2></div><div class="result-controls"><span id="result-count" role="status">-</span><select id="sort"><option value="annualized30d">近30日年化</option><option value="annualized7d">近7日年化</option><option value="latestNav">单位净值</option><option value="holdingDays">持有期限</option><option value="latestNavDate">净值日期</option></select><button class="icon-button" id="refresh" title="刷新产品列表" aria-label="刷新产品列表">↻</button></div></div>
+        <div class="results-head"><div><p class="eyebrow">PRODUCT UNIVERSE</p><h2>净值型理财产品</h2></div><div class="result-controls"><span id="result-count" role="status">-</span><button class="icon-button" id="refresh" title="刷新产品列表" aria-label="刷新产品列表">↻</button></div></div>
         <div class="table-wrap" id="table-wrap">
           <table class="desktop-products" aria-label="净值型理财产品">
-            <thead><tr><th scope="col">产品</th><th scope="col">发行机构</th><th scope="col">风险 / 持有期</th><th scope="col">最新净值</th><th scope="col">近7日年化</th><th scope="col">近30日年化</th><th scope="col">净值日期</th><th scope="col" aria-label="操作"></th></tr></thead>
+            <thead><tr>
+              <th scope="col"><button type="button" class="sort-button" data-sort="name">产品</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="issuer">发行机构</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="riskLevel">风险等级</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="holdingDays">最短持有</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="latestNav">最新净值</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="annualized7d">近7日年化</button></th>
+              <th scope="col" aria-sort="descending"><button type="button" class="sort-button" data-sort="annualized30d">近30日年化</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="latestNavDate">净值日期</button></th>
+              <th scope="col" aria-label="操作"></th>
+            </tr></thead>
             <tbody id="product-rows"></tbody>
           </table>
           <table class="mobile-products" aria-label="净值型理财产品">
-            <thead><tr><th scope="col">产品名称</th><th scope="col">7日年化</th><th scope="col">万收</th><th scope="col">净值日期</th><th scope="col">起息规则</th><th scope="col">30日年化</th><th scope="col">成立天数</th><th scope="col">发行机构</th><th scope="col">最短持有</th></tr></thead>
+            <thead><tr>
+              <th scope="col"><button type="button" class="sort-button" data-sort="name">产品名称</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="annualized7d">7日年化</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="incomePerTenThousand" title="每万元本金在最新净值日的净值收益（元）">万收</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="latestNavDate">净值日期</button></th>
+              <th scope="col" aria-sort="descending"><button type="button" class="sort-button" data-sort="annualized30d">30日年化</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="ageDays">成立天数</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="issuer">发行机构</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="holdingDays">最短持有</button></th>
+            </tr></thead>
             <tbody id="mobile-product-rows"></tbody>
           </table>
           <div class="empty" id="empty" hidden>没有找到符合条件的产品</div>
         </div>
-        <div class="table-foot"><span>数据仅供信息整理与分析，不构成投资建议。</span><span id="foot-source">来源状态读取中</span></div>
+        <div class="table-foot"><span>数据仅供信息整理与分析，不构成投资建议。</span></div>
         <div class="pagination" id="pagination" hidden><button class="page-button" id="prev-page" title="上一页" aria-label="上一页">‹</button><div class="page-numbers" id="page-numbers"></div><button class="page-button" id="next-page" title="下一页" aria-label="下一页">›</button><span class="page-summary" id="page-summary"></span></div>
       </section>
     </section>
-    <section class="source-strip" id="sources"><div><p class="eyebrow">DATA SOURCES</p><h2>数据来源状态</h2><div class="sync-actions"><button class="sync-button" id="sync-latest">只更新当前净值</button><button class="sync-button sync-button-secondary" id="sync-now">全量更新</button></div></div><div><div class="sync-status" id="sync-status"><div class="sync-status-head"><strong id="sync-message">等待更新</strong><span id="sync-percent">0%</span></div><div class="progress-track"><div class="progress-bar" id="sync-progress"></div></div><p id="sync-detail">尚未开始更新</p></div><div class="source-list" id="source-list"></div></div></section>
     <section class="monitor-strip" id="monitors">
       <div class="monitor-intro"><p class="eyebrow">QUOTA WATCH</p><h2>可售额度监测</h2><p>在宁波银行产品详情里添加监测。在这里管理已有监测。</p></div>
       <div class="monitor-panel">
@@ -71,6 +88,12 @@
       </div>
     </section>
   </main>
+
+  <div class="product-code-menu" id="product-code-menu" hidden>
+    <button type="button" id="copy-product-code">复制代码</button>
+    <label class="manual-product-code" id="manual-product-code" hidden>请选择并复制代码<input id="product-code-value" readonly></label>
+  </div>
+  <div class="product-copy-status" id="product-copy-status" role="status"></div>
 
   <dialog id="detail-dialog"><div class="dialog-head"><div><p class="eyebrow">PRODUCT DETAIL</p><h2 id="detail-name">-</h2></div><button class="icon-button" id="close-dialog" title="关闭详情" aria-label="关闭详情">×</button></div><div id="detail-content"></div>
     <section class="detail-monitor" id="detail-monitor" aria-labelledby="detail-monitor-title" hidden>
