@@ -1,0 +1,38 @@
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px 4px 4px;
+}
+
+.page-button,
+.page-number {
+  min-width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+}
+
+.page-button {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.page-button:disabled {
+  cursor: not-allowed;
+  opacity: .35;
+}
+
+.page-number.active {
+  border-color: var(--navy);
+  background: var(--navy);
+  color: #fff;
+}
+
+.page-summary {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: 8px;
+}

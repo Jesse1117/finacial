@@ -1,0 +1,9 @@
+# 复制为 config.yml 后填写 tunnel、credentials-file 和 hostname。
+# setup.ps1 会在正式 Tunnel 创建完成后自动生成这些内容。
+tunnel: REPLACE_WITH_TUNNEL_ID
+credentials-file: C:\\Users\\REPLACE_WITH_WINDOWS_USER\\.cloudflared\\REPLACE_WITH_TUNNEL_ID.json
+
+ingress:
+  - hostname: finance.example.com
+    service: http://127.0.0.1:8080
+  - service: http_status:404

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>理财雷达 | 登录</title>
+  <link rel="stylesheet" href="/auth.css">
+</head>
+<body>
+  <main class="login-shell">
+    <section class="login-panel">
+      <div class="brand"><span class="brand-mark">F</span><span>理财雷达</span></div>
+      <p class="eyebrow">PRIVATE ACCESS</p>
+      <h1>登录后继续使用</h1>
+      <p class="intro">当前网站仅对白名单用户开放。</p>
+      <form id="login-form">
+        <label>用户名<input id="username" name="username" autocomplete="username" required autofocus></label>
+        <label>密码<input id="password" name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" id="login-button">登录</button>
+        <p class="error" id="login-error" role="alert" hidden></p>
+      </form>
+      <p class="setup-note" id="setup-note" hidden>尚未配置白名单账号，请在运行服务的电脑上创建用户。</p>
+    </section>
+  </main>
+  <script src="/login.js"></script>
+</body>
+</html>

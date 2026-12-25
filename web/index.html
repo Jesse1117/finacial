@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>理财雷达 | 产品筛选</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/pagination.css">
+  <link rel="stylesheet" href="/detail-status.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">F</span><span>理财雷达</span></div>
+    <nav><a class="active" href="/">产品筛选</a><a href="#monitors">额度监测</a><a href="#sources">数据来源</a></nav>
+    <div class="topbar-meta"><span class="live-dot"></span><span id="as-of">读取中</span><button class="logout-button" id="logout" title="退出登录">退出</button></div>
+  </header>
+
+  <main>
+    <section class="intro-band">
+      <div>
+        <p class="eyebrow">NET VALUE MONITOR</p>
+        <h1>把值得关注的理财产品，放在一张表里比较。</h1>
+        <p class="intro-copy">当前覆盖交银理财、中银理财与浦银理财，按最新净值、持有期限和风险等级快速定位。</p>
+      </div>
+      <div class="coverage"><span>当前覆盖</span><strong>3</strong><span>家理财子公司</span></div>
+    </section>
+
+    <section class="summary-row" aria-label="数据概览">
+      <div><span>可筛选产品</span><strong id="total-count">-</strong></div>
+      <div><span>最新净值日期</span><strong id="latest-date">-</strong></div>
+      <div><span>近30日年化中位数</span><strong id="median-return">-</strong></div>
+      <div><span>需要留意更新</span><strong class="warning-text" id="stale-count">-</strong></div>
+    </section>
+
+    <section class="workspace">
+      <aside class="filters" aria-label="筛选条件">
+        <div class="filter-head"><h2>筛选</h2><button class="text-button" id="reset">重置</button></div>
+        <label>关键词<input id="keyword" type="search" placeholder="产品名 / 登记编码"></label>
+        <label>发行机构<select id="issuer"><option value="">全部机构</option><option>交银理财</option><option>中银理财</option><option>浦银理财</option><option>宁波银行</option></select></label>
+        <label>风险等级<select id="risk"><option value="">全部风险</option><option value="R1">R1 低风险</option><option value="R2">R2 中低风险</option><option value="R3">R3 中风险</option></select></label>
+        <fieldset><legend>最短持有期</legend><div class="choice-grid"><button data-days="" class="choice selected">不限</button><button data-days="7" class="choice">≤ 7天</button><button data-days="30" class="choice">≤ 30天</button><button data-days="90" class="choice">≤ 90天</button></div></fieldset>
+        <div class="filter-note"><span class="note-icon">i</span><p>列表与详情优先读取本地数据库；风控期间可只更新当前净值，不请求历史接口。</p></div>
+      </aside>
+
+      <section class="results" aria-label="产品列表">
+        <div class="results-head"><div><p class="eyebrow">PRODUCT UNIVERSE</p><h2>净值型理财产品</h2></div><div class="result-controls"><span id="result-count" role="status">-</span><select id="sort"><option value="annualized30d">近30日年化</option><option value="annualized7d">近7日年化</option><option value="latestNav">单位净值</option><option value="holdingDays">持有期限</option><option value="latestNavDate">净值日期</option></select><button class="icon-button" id="refresh" title="刷新产品列表" aria-label="刷新产品列表">↻</button></div></div>
+        <div class="table-wrap" id="table-wrap"><table><thead><tr><th>产品</th><th>发行机构</th><th>风险 / 持有期</th><th>最新净值</th><th>近7日年化</th><th>近30日年化</th><th>净值日期</th><th></th></tr></thead><tbody id="product-rows"></tbody></table><div class="empty" id="empty" hidden>没有找到符合条件的产品</div></div>
+        <div class="table-foot"><span>数据仅供信息整理与分析，不构成投资建议。</span><span id="foot-source">来源状态读取中</span></div>
+        <div class="pagination" id="pagination" hidden><button class="page-button" id="prev-page" title="上一页" aria-label="上一页">‹</button><div class="page-numbers" id="page-numbers"></div><button class="page-button" id="next-page" title="下一页" aria-label="下一页">›</button><span class="page-summary" id="page-summary"></span></div>
+      </section>
+    </section>
+    <section class="source-strip" id="sources"><div><p class="eyebrow">DATA SOURCES</p><h2>数据来源状态</h2><div class="sync-actions"><button class="sync-button" id="sync-latest">只更新当前净值</button><button class="sync-button sync-button-secondary" id="sync-now">全量更新</button></div></div><div><div class="sync-status" id="sync-status"><div class="sync-status-head"><strong id="sync-message">等待更新</strong><span id="sync-percent">0%</span></div><div class="progress-track"><div class="progress-bar" id="sync-progress"></div></div><p id="sync-detail">尚未开始更新</p></div><div class="source-list" id="source-list"></div></div></section>
+    <section class="monitor-strip" id="monitors">
+      <div class="monitor-intro"><p class="eyebrow">QUOTA WATCH</p><h2>可售额度监测</h2><p>在宁波银行产品详情里添加监测。在这里管理已有监测。</p></div>
+      <div class="monitor-panel">
+        <div class="monitor-list" id="monitor-list"><p class="subtle">还没有监测项</p></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="detail-dialog"><div class="dialog-head"><div><p class="eyebrow">PRODUCT DETAIL</p><h2 id="detail-name">-</h2></div><button class="icon-button" id="close-dialog" title="关闭详情" aria-label="关闭详情">×</button></div><div id="detail-content"></div>
+    <section class="detail-monitor" id="detail-monitor" aria-labelledby="detail-monitor-title" hidden>
+      <h3 id="detail-monitor-title">可售额度监测</h3>
+      <p id="detail-monitor-unsupported" class="subtle" hidden></p>
+      <form class="monitor-form detail-monitor-form" id="monitor-form" hidden>
+          <label>提醒金额（万元）<input id="monitor-threshold" required type="number" min="0" step="0.0001" placeholder="1000"></label>
+          <label>查询间隔<select id="monitor-interval"><option value="30">30 秒</option><option value="60" selected>60 秒</option><option value="300">5 分钟</option><option value="600">10 分钟</option><option value="1800">30 分钟</option></select></label>
+        <button class="sync-button" id="monitor-submit" type="submit">添加监测</button>
+      </form>
+      <p class="subtle" id="detail-monitor-status" role="status" hidden></p>
+    </section>
+  </dialog>
+  <dialog id="monitor-alert-dialog"><div class="dialog-head"><div><p class="eyebrow">QUOTA ALERT</p><h2>额度达到提醒条件</h2></div></div><div class="alert-dialog-body"><p id="monitor-alert-message"></p><button class="sync-button" id="ack-monitor-alert">知道了</button></div></dialog>
+  <script src="/app.js"></script>
+</body>
+</html>

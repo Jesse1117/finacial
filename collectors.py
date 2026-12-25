@@ -1,0 +1,729 @@
+from __future__ import annotations
+
+import html
+import json
+import re
+import shutil
+import subprocess
+import time
+import ssl
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+
+from storage import MAX_HOLDING_DAYS
+
+
+USER_AGENT = "FinanceRadar/0.1 (personal research tool)"
+JIAOYIN_REFERER = "https://www.bocommwm.com/BankCommSite/shtml/jylc/cn/2503328/2503403/list.shtml?channelId=2503328"
+REQUEST_TIMEOUT = 12
+
+
+@dataclass
+class CollectorStatus:
+    name: str
+    issuer: str
+    mode: str
+    status: str
+    message: str
+    lastRun: str | None = None
+
+
+def fetch_text(
+    url: str,
+    data: bytes | None = None,
+    content_type: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+) -> str:
+    headers = {"User-Agent": USER_AGENT, "Accept": "text/html,application/json,*/*"}
+    if content_type:
+        headers["Content-Type"] = content_type
+    if extra_headers:
+        headers.update(extra_headers)
+    request = Request(url, data=data, headers=headers, method="POST" if data else "GET")
+    with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        return response.read().decode("utf-8", errors="replace")
+
+
+def fetch_json(url: str, payload: dict | None = None) -> dict:
+    if payload is None:
+        return json.loads(fetch_text(url))
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return json.loads(fetch_text(url, body, "application/json"))
+
+
+SPDB_SSL = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+SPDB_SSL.check_hostname = False
+SPDB_SSL.verify_mode = ssl.CERT_NONE
+SPDB_SSL.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0)
+
+
+def fetch_spdb_json(payload: dict) -> dict:
+    """浦银官网仍使用较旧 TLS，单独使用兼容连接并保留官网请求头。"""
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    request = Request(
+        "https://www.spdb-wm.com/api/search",
+        data=body,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/json",
+            "Origin": "https://www.spdb-wm.com",
+            "Referer": "https://www.spdb-wm.com/financialProducts/",
+        },
+        method="POST",
+    )
+    with urlopen(request, timeout=30, context=SPDB_SSL) as response:
+        return json.loads(response.read().decode("utf-8", errors="replace"))
+
+
+def post_jiaoyin(path: str, payload: dict) -> dict:
+    message = {"REQ_HEAD": {"TRAN_PROCESS": "", "TRAN_ID": ""}, "REQ_BODY": payload}
+    body = urlencode({"REQ_MESSAGE": json.dumps(message, ensure_ascii=False)}).encode("utf-8")
+    response = json.loads(fetch_text(
+        f"https://www.bocommwm.com/SITE/{path}",
+        body,
+        "application/x-www-form-urlencoded; charset=UTF-8",
+        {
+            "Accept": "application/json, text/javascript, */*; q=0.01",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Origin": "https://www.bocommwm.com",
+            "Referer": JIAOYIN_REFERER,
+            "X-Requested-With": "XMLHttpRequest",
+        },
+    ))
+    return response.get("RSP_BODY", {})
+
+
+def strip_html(value: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", value))).strip()
+
+
+def class_text(block: str, class_name: str) -> str:
+    match = re.search(rf'class=["\'][^"\']*\b{re.escape(class_name)}\b[^"\']*["\'][^>]*>(.*?)</div>', block, re.S | re.I)
+    return strip_html(match.group(1)) if match else ""
+
+
+def risk_code(value: str) -> str:
+    match = re.search(r"R([1-5])", value or "")
+    if match:
+        return f"R{match.group(1)}"
+    if "高风险" in value:
+        return "R5"
+    if "中高" in value:
+        return "R4"
+    if "中等" in value or "中风险" in value:
+        return "R3"
+    if "中低" in value:
+        return "R2"
+    if "低风险" in value:
+        return "R1"
+    return value or ""
+
+
+def holding_days(name: str) -> int:
+    match = re.search(r"(\d+)\s*天", name or "")
+    return int(match.group(1)) if match else (1 if "日开" in name else 0)
+
+
+def normalize_date(value: str | None) -> str | None:
+    if not value:
+        return None
+    value = str(value).split(".")[0].replace("/", "-")
+    if re.fullmatch(r"\d{8}", value):
+        return f"{value[:4]}-{value[4:6]}-{value[6:]}"
+    return value[:10]
+
+
+NBCB_ENDPOINT = "https://e.nbcb.com.cn/zhongtai/finance/prds/p-onsale-channel"
+NBCB_PAGE_URL = "https://www.nbcb.com.cn/individual_client/grlccp/"
+
+
+def fetch_nbcb_json(params: dict) -> dict:
+    """读取宁波银行公开理财目录接口。
+
+    宁波银行网关目前允许 finance 路由使用普通请求，但要求动态网关头。
+    使用系统 curl 是为了兼容 Windows 上该站点的 TLS 协商；不保存 cookie，也不登录。
+    """
+    query = urlencode(params)
+    now = str(int(time.time() * 1000))
+    headers = [
+        "Accept: application/json, text/plain, */*",
+        f"Referer: {NBCB_PAGE_URL}",
+        "X-GW-BACK-HTTP-METHOD: GET",
+        "X_GW_APP_ID: 1101",
+        "X-GW-DATA-ENCRYPT-ID: 110101",
+        f"submitTimestamp: {now}_0",
+        f"X-GW-NONCE: {uuid.uuid4()}",
+        f"X-GW-TIME: {now}",
+        "X-GW-TIME-OFFSET: 0",
+    ]
+    curl = shutil.which("curl.exe") or shutil.which("curl")
+    if not curl:
+        raise RuntimeError("未找到 curl，无法访问宁波银行公开接口")
+    command = [curl, "--http1.1", "--tlsv1.2", "--silent", "--show-error", "--max-time", "30", "-A", USER_AGENT]
+    for header in headers:
+        command.extend(["-H", header])
+    command.append(f"{NBCB_ENDPOINT}?{query}")
+    result = subprocess.run(
+        command,
+        capture_output=True,
+        text=False,
+        timeout=35,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    raw_stdout = result.stdout or b""
+    try:
+        stdout = raw_stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        stdout = raw_stdout.decode("gb18030", errors="replace")
+    stderr = (result.stderr or b"").decode("utf-8", errors="replace")
+    if result.returncode != 0:
+        safe_stderr = stderr.strip()[:300].encode("ascii", "backslashreplace").decode("ascii")
+        raise RuntimeError(f"宁波银行接口请求失败：{safe_stderr}")
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("宁波银行接口返回了无法解析的数据") from exc
+    head = payload.get("head") or {}
+    if head.get("H_STATUS") != "000000":
+        raise RuntimeError(f"宁波银行接口未成功：{head.get('H_MSG') or head.get('H_STATUS') or '未知错误'}")
+    return payload.get("body") or {}
+
+
+class BaseCollector:
+    issuer = ""
+    mode = "待配置"
+    source = ""
+
+    def status(self) -> CollectorStatus:
+        return CollectorStatus(
+            name=f"{self.issuer}净值采集器",
+            issuer=self.issuer,
+            mode=self.mode,
+            status="ready",
+            message=f"已发现公开数据入口，可运行 live 同步。来源：{self.source}",
+            lastRun=None,
+        )
+
+
+class JiaoYinCollector(BaseCollector):
+    issuer = "交银理财"
+    mode = "官网 HTML + 公开净值接口"
+    source = "https://www.bocommwm.com/"
+    list_url = "https://www.bocommwm.com/BankCommSite/shtml/jylc/cn/2503328/list.shtml?channelId=2503328"
+
+    def collect(self, limit: int = 20, keyword: str = "") -> list[dict]:
+        """同步交银产品。
+
+        交银首页只有少量热销产品，完整产品表在 iframe 中通过公开接口查询。
+        keyword 用于按产品名称或代码补采，适合定向补齐历史持仓产品。
+        """
+        keyword = keyword.strip()
+        cards = self._query_cards(limit, keyword)
+        if not cards and not keyword.strip():
+            cards = self._hot_cards(limit)
+        products = []
+        for card in cards:
+            # 全量同步先使用列表行，避免为几千个产品逐一请求详情和历史净值。
+            # 指定代码/名称时再补齐详情，保证定向查询的数据完整。
+            row = card.get("listRow") or {}
+            product = row
+            if keyword:
+                detail = post_jiaoyin("queryJylcProductDetail.do", {"c_fundcode": card["fundCode"], "c_productcode": ""})
+                product = detail.get("result", {}).get("jylcProductBo") or row
+            display_name = self._display_name(product.get("c_fundname") or card["name"])
+            days = holding_days(display_name)
+            if days > MAX_HOLDING_DAYS:
+                continue
+            registration = product.get("c_productcode") or card["fundCode"]
+            history = []
+            if keyword:
+                history = self._history(card["fundCode"], registration)
+            if not history and product.get("f_netvalue") not in (None, "", "--"):
+                history = [{
+                    "date": normalize_date(product.get("d_date") or product.get("d_cdate")),
+                    "unitNav": float(product["f_netvalue"]),
+                    "collectedAt": datetime.now().isoformat(timespec="seconds"),
+                }]
+            products.append({
+                "id": f"jym-live-{card['fundCode']}",
+                "productCode": registration,
+                "fundCode": card["fundCode"],
+                "name": display_name,
+                "shortName": display_name,
+                "issuer": self.issuer,
+                "bank": product.get("c_agencyno") or "交通银行",
+                "riskLevel": risk_code(product.get("c_level", "")),
+                "operationMode": "开放式净值型",
+                "holdingDays": days,
+                "currency": product.get("c_moneytype") or "人民币",
+                "inceptionDate": normalize_date(product.get("d_setupdate")),
+                "source": "交银理财官网",
+                "sourceUrl": card["sourceUrl"],
+                "navHistory": history,
+            })
+        return products
+
+    def _query_cards(self, limit: int, keyword: str, request_delay: float = 0.0, progress=None) -> list[dict]:
+        page_size = 15
+        cards = []
+        seen = set()
+        params = {
+            "pageStart": 1,
+            "pageEnd": page_size,
+            "product": "personal",
+            "keyWord": keyword,
+            "asc": None,
+        }
+        count = post_jiaoyin("queryJylcProductInfoCount.do", params).get("result", 0) or 0
+        if not count:
+            return []
+        page_count = (count + page_size - 1) // page_size
+        if limit > 0:
+            page_count = min(page_count, (limit + page_size - 1) // page_size)
+        for page_index in range(1, page_count + 1):
+            if page_index > 1 and request_delay > 0:
+                time.sleep(request_delay)
+            page_start = 1 + (page_index - 1) * page_size
+            params = {
+                "pageStart": page_start,
+                "pageEnd": page_start + page_size - 1,
+                "product": "personal",
+                "keyWord": keyword,
+                "asc": None,
+            }
+            rows = post_jiaoyin("queryJylcProductInfo.do", params).get("result", []) or []
+            if progress:
+                progress(page_index, page_count, len(cards) + len(rows))
+            for row in rows:
+                fund_code = str(row.get("c_fundcode") or "").strip()
+                if not fund_code or fund_code in seen:
+                    continue
+                seen.add(fund_code)
+                cards.append({
+                    "fundCode": fund_code,
+                    "name": row.get("c_fundname") or fund_code,
+                    "sourceUrl": f"https://www.bocommwm.com/BankCommSite/shtml/jylc/cn/2503328/2503403/list.shtml?channelId=2503328&c_fundcode={fund_code}",
+                    "listRow": row,
+                })
+                if limit > 0 and len(cards) >= limit:
+                    return cards
+            if len(rows) < page_size:
+                break
+        return cards
+
+    def collect_latest(self, request_delay: float = 0.35, progress=None) -> list[dict]:
+        """按产品目录接口获取最新净值，不请求逐产品详情或历史。"""
+        cards = self._query_cards(0, "", request_delay=request_delay, progress=progress)
+        now = datetime.now().isoformat(timespec="seconds")
+        latest = []
+        for card in cards:
+            row = card.get("listRow") or {}
+            if holding_days(row.get("c_fundname") or card["name"]) > MAX_HOLDING_DAYS:
+                continue
+            value = row.get("f_netvalue")
+            nav_date = normalize_date(row.get("d_cdate") or row.get("d_date"))
+            if value not in (None, "", "--") and nav_date:
+                latest.append({
+                    "fundCode": card["fundCode"],
+                    "date": nav_date,
+                    "unitNav": float(value),
+                    "collectedAt": now,
+                })
+        return latest
+
+    def _hot_cards(self, limit: int) -> list[dict]:
+        page = fetch_text(self.list_url)
+        cards = []
+        pattern = re.compile(r'<a\s+([^>]*class=["\'][^"\']*productdetails[^"\']*["\'][^>]*)>(.*?)</a>', re.S | re.I)
+        seen = set()
+        for match in pattern.finditer(page):
+            attributes, block = match.groups()
+            href_match = re.search(r'href=["\']([^"\']+)["\']', attributes, re.I)
+            if not href_match:
+                continue
+            href = href_match.group(1)
+            fund_match = re.search(r"c_fundcode=([^&\"']+)", href)
+            if not fund_match or fund_match.group(1) in seen:
+                continue
+            fund_code = fund_match.group(1)
+            seen.add(fund_code)
+            cards.append({"fundCode": fund_code, "name": class_text(block, "HPBoxsT1"), "sourceUrl": "https://www.bocommwm.com" + href, "listRow": {}})
+            if len(cards) >= limit:
+                break
+        return cards
+
+    @staticmethod
+    def _display_name(value: str) -> str:
+        value = re.sub(r"^交银理财", "", value or "").strip()
+        return re.sub(r"理财产品$", "", value).strip() or value
+
+    @staticmethod
+    def _history(fund_code: str, registration: str) -> list[dict]:
+        payload = post_jiaoyin("queryJylcBreakDetail.do", {
+            "c_fundcode": fund_code, "c_interestway": "0", "c_productcode": registration,
+            "type": "max", "queryList": 1,
+        })
+        values = payload.get("result", {}).get("profitList", []) or []
+        now = datetime.now().isoformat(timespec="seconds")
+        return [
+            {"date": normalize_date(item.get("d_cdate") or item.get("d_date")), "unitNav": float(item["f_netvalue"]), "cumulativeNav": float(item.get("f_totalnetvalue") or item["f_netvalue"]), "collectedAt": now}
+            for item in values if item.get("f_netvalue") not in (None, "", "--") and normalize_date(item.get("d_cdate") or item.get("d_date"))
+        ]
+
+
+class ZhongYinCollector(BaseCollector):
+    issuer = "中银理财"
+    mode = "官网 JSON + 净值接口"
+    source = "https://www.bocwm.cn/"
+    api_url = "https://www.bocwm.cn/webApi/cms/product/queryStaticProducts"
+
+    def collect_latest(self, request_delay: float = 0.8, progress=None) -> list[dict]:
+        """分页获取产品列表中的最新净值，不请求逐产品历史。"""
+        page_size = 100
+        payload = {
+            "style": "", "timeLimit": "", "riskLevel": "", "currency": "", "productTypeName": "",
+            "productClass": [5], "investorRange": "/151/183", "productKeyword": "", "pageNo": 1, "pageSize": page_size,
+        }
+        first = fetch_json(self.api_url, payload)
+        data = first.get("data", {})
+        total = int(data.get("total") or 0)
+        page_count = (total + page_size - 1) // page_size
+        rows = list(data.get("rows", []) or [])
+        if progress:
+            progress(1, page_count, len(rows))
+        for page_no in range(2, page_count + 1):
+            if request_delay > 0:
+                time.sleep(request_delay)
+            payload["pageNo"] = page_no
+            page_rows = fetch_json(self.api_url, payload).get("data", {}).get("rows", []) or []
+            rows.extend(page_rows)
+            if progress:
+                progress(page_no, page_count, len(rows))
+        now = datetime.now().isoformat(timespec="seconds")
+        return [
+            {
+                "fundCode": row.get("productCode"),
+                "date": normalize_date(row.get("releaseDate")),
+                "unitNav": float(row["shareNetWorth"]),
+                "cumulativeNav": float(row.get("cumulativeNetWorth") or row["shareNetWorth"]),
+                "collectedAt": now,
+            }
+            for row in rows
+            if row.get("productCode") and row.get("shareNetWorth") not in (None, "", "--") and row.get("releaseDate")
+            and holding_days(row.get("productName") or "") <= MAX_HOLDING_DAYS
+        ]
+
+    def collect(self, limit: int = 0) -> list[dict]:
+        page_size = 100
+        payload = {
+            "style": "", "timeLimit": "", "riskLevel": "", "currency": "", "productTypeName": "",
+            "productClass": [5], "investorRange": "/151/183", "productKeyword": "", "pageNo": 1, "pageSize": page_size,
+        }
+        first = fetch_json(self.api_url, payload)
+        data = first.get("data", {})
+        total = int(data.get("total") or 0)
+        page_count = (total + page_size - 1) // page_size
+        if limit > 0:
+            page_count = min(page_count, (limit + page_size - 1) // page_size)
+        rows = list(data.get("rows", []) or [])
+        for page_no in range(2, page_count + 1):
+            payload["pageNo"] = page_no
+            response = fetch_json(self.api_url, payload)
+            rows.extend(response.get("data", {}).get("rows", []) or [])
+        if limit > 0:
+            rows = rows[:limit]
+        products = []
+        for row in rows:
+            fund_code = row.get("productCode") or ""
+            days = holding_days(row.get("productName") or "")
+            if not fund_code or days > MAX_HOLDING_DAYS:
+                continue
+            history = []
+            if row.get("shareNetWorth") not in (None, "", "--") and row.get("releaseDate"):
+                history = [{
+                    "date": normalize_date(row.get("releaseDate")),
+                    "unitNav": float(row["shareNetWorth"]),
+                    "cumulativeNav": float(row.get("cumulativeNetWorth") or row["shareNetWorth"]),
+                    "collectedAt": datetime.now().isoformat(timespec="seconds"),
+                }]
+            products.append({
+                "id": f"bocwm-live-{fund_code}",
+                "productCode": fund_code,
+                "fundCode": fund_code,
+                "name": row.get("productName") or fund_code,
+                "shortName": row.get("productName") or fund_code,
+                "issuer": self.issuer,
+                "bank": "中国银行",
+                "riskLevel": risk_code(row.get("riskLevel", "")),
+                "operationMode": "开放式净值型",
+                "holdingDays": days,
+                "currency": "人民币",
+                "inceptionDate": row.get("releaseDate"),
+                "source": "中银理财官网",
+                "sourceUrl": "https://www.bocwm.cn/html/1" + (row.get("productDetailUrl") or ""),
+                "navHistory": history,
+            })
+        return products
+
+    @staticmethod
+    def _history(fund_code: str) -> list[dict]:
+        url = "https://www.bocwm.cn/webApi/cms/productNetWorth/getNetWorthImageByCode?" + urlencode({"productCode": fund_code})
+        response = fetch_json(url)
+        now = datetime.now().isoformat(timespec="seconds")
+        dates = response.get("dateList", []) or []
+        units = response.get("shareNetWorthList", []) or []
+        totals = response.get("cumulativeNetWorthList", []) or []
+        return [
+            {"date": normalize_date(day), "unitNav": float(unit), "cumulativeNav": float(totals[index]) if index < len(totals) and totals[index] else float(unit), "collectedAt": now}
+            for index, (day, unit) in enumerate(zip(dates, units)) if unit not in (None, "", "--")
+        ]
+
+
+class PuYinCollector(BaseCollector):
+    issuer = "浦银理财"
+    mode = "官网 JSON 产品目录 + 净值接口"
+    source = "https://www.spdb-wm.com/financialProducts/"
+    api_url = "https://www.spdb-wm.com/api/search"
+
+    @staticmethod
+    def _payload(child: int, page: int, size: int, searchword: str = "") -> dict:
+        return {
+            "chlid": child, "cutsize": 150, "dynexpr": [], "dynidx": 1,
+            "extopt": [], "orderby": "", "page": page, "size": size,
+            "searchword": searchword,
+        }
+
+    @staticmethod
+    def _active_rows(rows: list[dict]) -> list[dict]:
+        # 官网状态：9 已发行、5 募集中、10 到期。私募也不在本项目公开目录中。
+        return [row for row in rows if row.get("raiseType") != "2" and row.get("prodStatus") != "10"]
+
+    def _catalog(self) -> list[dict]:
+        response = fetch_spdb_json(self._payload(1007, 1, 99999))
+        return self._active_rows(response.get("data", {}).get("content", []) or [])
+
+    @staticmethod
+    def _display_rows(rows: list[dict]) -> list[dict]:
+        grouped: dict[str, dict] = {}
+        order: list[str] = []
+        for row in rows:
+            code = str(row.get("registCode") or "")
+            if not code:
+                continue
+            if code not in grouped:
+                grouped[code] = {"mother": None, "children": []}
+                order.append(code)
+            if row.get("subFlag") == "S":
+                grouped[code]["children"].append(row)
+            elif grouped[code]["mother"] is None:
+                grouped[code]["mother"] = row
+        result = []
+        for code in order:
+            group = grouped[code]
+            mother = group["mother"]
+            if group["children"]:
+                result.extend((child, mother or child) for child in group["children"])
+            elif mother:
+                result.append((mother, mother))
+        return result
+
+    @staticmethod
+    def _product(sale: dict, mother: dict) -> dict:
+        is_share = sale.get("subFlag") == "S"
+        code = str(sale.get("saleCode") if is_share else sale.get("prodCode") or sale.get("registCode") or "").strip()
+        name = sale.get("saleName") or mother.get("prodName") or code
+        return {
+            "id": f"spdbwm-live-{code}", "productCode": code, "fundCode": code,
+            "registrationCode": mother.get("registCode") or sale.get("registCode") or "",
+            "saleCode": sale.get("saleCode") or "", "subFlag": sale.get("subFlag") or "M",
+            "name": name, "shortName": name, "issuer": "浦银理财", "bank": "浦发银行",
+            "riskLevel": risk_code(mother.get("riskLevel") or sale.get("riskLevel") or ""),
+            "operationMode": {"1": "封闭式", "2": "开放式"}.get(sale.get("prodMode") or mother.get("prodMode"), ""),
+            "holdingDays": holding_days(name),
+            "currency": {"CNY": "人民币"}.get(sale.get("currency") or mother.get("currency"), sale.get("currency") or "人民币"),
+            "inceptionDate": None, "source": "浦银理财官网",
+            "sourceUrl": f"https://www.spdb-wm.com/financialProducts/cpxq.shtml?REAL_PRD_CODE={code}",
+            "navHistory": [],
+        }
+
+    def collect(self, limit: int = 0) -> list[dict]:
+        products = [self._product(sale, mother) for sale, mother in self._display_rows(self._catalog())]
+        eligible = [product for product in products if product["holdingDays"] <= MAX_HOLDING_DAYS]
+        return eligible[:limit] if limit > 0 else eligible
+
+    @staticmethod
+    def _searchword(product: dict) -> str:
+        if product.get("subFlag") == "S":
+            return f"(subShareCode='{product.get('saleCode') or product.get('fundCode')}')"
+        return f"(prodRegCode='{product.get('registrationCode') or product.get('fundCode')}')"
+
+    @classmethod
+    def _query_nav(cls, product: dict, size: int = 999) -> list[dict]:
+        response = fetch_spdb_json(cls._payload(1008, 1, size, cls._searchword(product)))
+        return response.get("data", {}).get("content", []) or []
+
+    @staticmethod
+    def _to_history(rows: list[dict]) -> list[dict]:
+        now = datetime.now().isoformat(timespec="seconds")
+        result = []
+        for row in rows:
+            value = row.get("shareNetVal")
+            day = normalize_date(row.get("netValueDate"))
+            if value in (None, "", "--") or not day:
+                continue
+            result.append({
+                "date": day, "unitNav": float(value),
+                "cumulativeNav": float(row.get("acumltNetVal") or value), "collectedAt": now,
+            })
+        return result
+
+    @classmethod
+    def _history(cls, product: dict) -> list[dict]:
+        return cls._to_history(cls._query_nav(product, 999))
+
+    @classmethod
+    def _latest(cls, product: dict) -> list[dict]:
+        history = cls._to_history(cls._query_nav(product, 1))
+        return history[-1:] if history else []
+
+    def collect_latest(self, request_delay: float = 0.3, progress=None, products: list[dict] | None = None) -> list[dict]:
+        """按产品代码分批查询净值，避免只命中官网最新记录流的前几页。"""
+        targets = self.collect() if products is None else [
+            item for item in products if item.get("holdingDays", 0) <= MAX_HOLDING_DAYS
+        ]
+        matched: dict[str, tuple[str, dict]] = {}
+        batch_size = 50
+        batches = [targets[index:index + batch_size] for index in range(0, len(targets), batch_size)]
+        for batch_index, batch in enumerate(batches, start=1):
+            terms = []
+            by_share: dict[str, dict] = {}
+            by_registration: dict[str, dict] = {}
+            for item in batch:
+                if item.get("subFlag") == "S":
+                    code = str(item.get("saleCode") or item.get("fundCode") or "")
+                    field = "subShareCode"
+                    by_share[code] = item
+                else:
+                    code = str(item.get("registrationCode") or item.get("fundCode") or "")
+                    field = "prodRegCode"
+                    by_registration[code] = item
+                if code:
+                    terms.append(f"{field}='{code}'")
+            if not terms:
+                continue
+            searchword = "(" + " or ".join(terms) + ")"
+            response = fetch_spdb_json(self._payload(1008, 1, 20000, searchword))
+            rows = response.get("data", {}).get("content", []) or []
+            # 官网接口按净值日期倒序返回；每个 share/registration 首次出现的记录就是最新值。
+            for row in rows:
+                share_code = str(row.get("subShareCode") or "")
+                registration = str(row.get("prodRegCode") or "")
+                item = by_share.get(share_code) or by_registration.get(registration)
+                match_code = share_code if share_code in by_share else registration
+                if item and match_code not in matched:
+                    values = self._to_history([row])
+                    if values:
+                        matched[match_code] = (str(item.get("fundCode")), values[-1])
+            if progress:
+                progress(batch_index, len(batches), len(matched))
+            if request_delay > 0 and batch_index < len(batches):
+                time.sleep(request_delay)
+        return [{"fundCode": fund_code, **nav} for fund_code, nav in matched.values()]
+
+
+class NingBoCollector(BaseCollector):
+    issuer = "宁波银行"
+    mode = "官网产品目录 + 公开额度接口"
+    source = NBCB_PAGE_URL
+
+    @staticmethod
+    def _row_product(row: dict) -> dict:
+        """将宁波银行目录记录转换为理财雷达产品记录。
+
+        宁波银行页面同时包含自营和代销产品，但它公开的是销售目录，
+        不一定提供产品净值，因此这里允许 navHistory 为空。
+        """
+        code = str(row.get("prdCode") or row.get("productCode") or "").strip()
+        name = str(row.get("prdName") or row.get("prdShortName") or code).strip()
+        manager = str(row.get("taName") or row.get("issuerName") or "").strip()
+        risk = risk_code(str(row.get("riskName") or row.get("riskLevel") or ""))
+        deadline = str(row.get("prdDeadlineShow") or "")
+        return {
+            "id": f"nbcb-{code}",
+            "productCode": code,
+            "fundCode": code,
+            "name": name,
+            "shortName": name,
+            "issuer": "宁波银行",
+            "bank": "宁波银行（代销）",
+            "managerName": manager,
+            "distributionType": "代销",
+            "riskLevel": risk,
+            "operationMode": deadline or "净值型理财",
+            "holdingDays": holding_days(deadline),
+            "currency": "人民币",
+            "inceptionDate": normalize_date(row.get("ipoStartDate")),
+            "source": "宁波银行官网产品目录",
+            "sourceUrl": NBCB_PAGE_URL,
+            "navHistory": [],
+        }
+
+    def query_product(self, product_code: str) -> dict:
+        """按产品代码精确查询宁波银行销售目录。"""
+        code = str(product_code or "").strip()
+        if not code:
+            raise ValueError("宁波银行产品代码不能为空")
+        body = fetch_nbcb_json({
+            "turnPageBeginPos": 1,
+            "turnPageShowNum": 10,
+            "prdNameOrCode": code,
+            "offSet": 1,
+            "currPage": 1,
+        })
+        rows = body.get("list") or []
+        item = next((row for row in rows if str(row.get("prdCode") or row.get("productCode") or "").strip().upper() == code.upper()), None)
+        if not item:
+            raise LookupError(f"宁波银行未找到产品代码 {code}")
+        return self._row_product(item)
+
+    def query_quota(self, product_code: str) -> dict:
+        code = str(product_code or "").strip()
+        if not code:
+            raise ValueError("宁波银行产品代码不能为空")
+        body = fetch_nbcb_json({
+            "turnPageBeginPos": 1,
+            "turnPageShowNum": 6,
+            "prdNameOrCode": code,
+            "offSet": 1,
+            "currPage": 1,
+        })
+        rows = body.get("list") or []
+        item = next((row for row in rows if str(row.get("prdCode") or row.get("productCode") or "").strip().upper() == code.upper()), None)
+        if not item:
+            raise LookupError(f"宁波银行未找到产品代码 {code}")
+        try:
+            quota = (float(item.get("perUseLimit") or 0) + float(item.get("adjustUseLimit") or 0)) / 10000
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("宁波银行返回的可售额度格式异常") from exc
+        return {
+            "productCode": str(item.get("prdCode") or code),
+            "productName": str(item.get("prdName") or item.get("prdShortName") or code),
+            "quota": quota,
+            "status": str(item.get("status") or ""),
+            "sourceUrl": f"{NBCB_PAGE_URL}?productCode={code}",
+            "checkedAt": datetime.now().isoformat(timespec="seconds"),
+        }
+
+
+class SourceRegistry:
+    def __init__(self):
+        self.collectors = [JiaoYinCollector(), ZhongYinCollector(), PuYinCollector(), NingBoCollector()]
+
+    def status(self) -> list[dict]:
+        return [collector.status().__dict__ for collector in self.collectors]

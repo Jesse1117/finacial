@@ -1,0 +1,8 @@
+.dialog-warning {
+  border-left: 3px solid var(--yellow);
+  background: #fff8e9;
+  color: #8c641e;
+  padding: 10px 12px;
+  font-size: 12px;
+  margin: 16px 0 0;
+}
