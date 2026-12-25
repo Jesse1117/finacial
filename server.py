@@ -14,12 +14,13 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unicodedata import normalize
 from urllib.parse import parse_qs, urlparse
-from urllib.error import HTTPError
 
 from auth import AuthStore, RegistrationUnavailable, SessionStore
-from collectors import JiaoYinCollector, NingBoCollector, PuYinCollector, ZhongYinCollector, normalize_date, post_jiaoyin
+from collectors import NingBoCollector
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_nav_date
+from update_nav import cache_key, read_products as read_nav_products, refresh_all_latest
 
 
 RESOURCE_DIR = Path(__file__).resolve().parent
@@ -34,15 +35,7 @@ AUTH = AuthStore(USERS_FILE)
 SESSIONS = SessionStore(max_age_hours=24)
 AUTH_ATTEMPTS: dict[tuple[str, str], list[float]] = {}
 LOGIN_LOCK = threading.Lock()
-HISTORY_FAILURE_COOLDOWN_HOURS = 30
 DAILY_SYNC_TIME = os.getenv("FINANCE_SYNC_TIME", "00:00")
-JIAOYIN_SYNC_DELAY = float(os.getenv("FINANCE_JIAOYIN_DELAY", "0.35"))
-ZHONGYIN_SYNC_DELAY = float(os.getenv("FINANCE_ZHONGYIN_DELAY", "0.8"))
-PUYIN_SYNC_DELAY = float(os.getenv("FINANCE_PUYIN_DELAY", "0.3"))
-JIAOYIN_HISTORY_DELAY = float(os.getenv("FINANCE_JIAOYIN_HISTORY_DELAY", "1.5"))
-ZHONGYIN_HISTORY_DELAY = float(os.getenv("FINANCE_ZHONGYIN_HISTORY_DELAY", "1.0"))
-MIN_HISTORY_RECORDS = 30
-HISTORY_BACKFILL_BATCH = int(os.getenv("FINANCE_HISTORY_BACKFILL_BATCH", "50"))
 QUOTA_MONITOR_DEFAULT_INTERVAL = int(os.getenv("FINANCE_QUOTA_INTERVAL", "60"))
 QUOTA_MONITOR_MIN_INTERVAL = 30
 QUOTA_MONITOR_MAX_INTERVAL = 3600
@@ -56,19 +49,7 @@ CHINA_TIMEZONE = timezone(timedelta(hours=8))
 
 
 def read_products() -> list[dict]:
-    with DATA_FILE.open("r", encoding="utf-8") as handle:
-        products = json.load(handle)
-    if DISCOVERED_PRODUCTS_FILE.exists():
-        with DISCOVERED_PRODUCTS_FILE.open("r", encoding="utf-8") as handle:
-            products.extend(json.load(handle))
-    # The discovery file is intentionally append-only from the UI's point of view,
-    # but issuer/code pairs remain unique if a later lookup refreshes a record.
-    unique = {}
-    for product in products:
-        code = str(product.get("productCode") or product.get("fundCode") or "").strip()
-        if code:
-            unique[f'{product.get("issuer", "")}:{code}'] = product
-    return [product for product in unique.values() if product.get("holdingDays", 0) <= MAX_HOLDING_DAYS]
+    return read_nav_products(DB_FILE.parent)
 
 
 def save_discovered_product(product: dict) -> None:
@@ -186,37 +167,6 @@ def enrich(product: dict, history: list[dict] | None = None, include_history: bo
     return result
 
 
-def cache_key(product: dict) -> str:
-    return f'{product.get("issuer", "")}:{product.get("fundCode") or product.get("productCode")}'
-
-
-def is_forbidden(exc: Exception) -> bool:
-    return isinstance(exc, HTTPError) and exc.code == 403
-
-
-def fetch_history(product: dict) -> list[dict]:
-    """按机构调用官网净值接口，详情点击时获取完整历史。"""
-    issuer = product.get("issuer")
-    fund_code = product.get("fundCode") or product.get("productCode")
-    if issuer == "交银理财":
-        detail = post_jiaoyin("queryJylcProductDetail.do", {"c_fundcode": fund_code, "c_productcode": ""})
-        detail_product = detail.get("result", {}).get("jylcProductBo") or {}
-        registration = detail_product.get("c_productcode") or product.get("productCode") or fund_code
-        history = JiaoYinCollector._history(fund_code, registration)
-        if not history and detail_product.get("f_netvalue"):
-            history = [{
-                "date": normalize_date(detail_product.get("d_date") or detail_product.get("d_cdate")),
-                "unitNav": float(detail_product["f_netvalue"]),
-                "collectedAt": datetime.now().isoformat(timespec="seconds"),
-            }]
-        return history
-    if issuer == "中银理财":
-        return ZhongYinCollector._history(fund_code)
-    if issuer == "浦银理财":
-        return PuYinCollector._history(product)
-    return product.get("navHistory", [])
-
-
 def add_daily_income(items: list[dict]) -> list[dict]:
     """列表页只读已经落库的净值，绝不在翻页时访问银行官网。"""
     targets = []
@@ -277,16 +227,39 @@ def query_products(params: dict[str, list[str]]) -> list[dict]:
     return products
 
 
+def normalize_search(text: str) -> str:
+    return normalize("NFKC", text).casefold()
+
+
+def fuzzy_contains(text: str, query: str) -> bool:
+    """按字符顺序匹配，允许关键词字符之间隔着其他字符。"""
+    position = 0
+    for character in query:
+        position = text.find(character, position)
+        if position < 0:
+            return False
+        position += 1
+    return True
+
+
+def matches_keyword(product: dict, terms: list[str]) -> bool:
+    fields = [
+        normalize_search(str(product.get(field) or ""))
+        for field in ("name", "shortName", "issuer", "productCode", "fundCode", "bank", "managerName")
+    ]
+    return all(any(fuzzy_contains(field, term) for field in fields) for term in terms)
+
+
 def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     products = read_products()
     issuer = params.get("issuer", [""])[0]
     risk = params.get("risk", [""])[0]
-    raw_keyword = params.get("keyword", [""])[0].strip()
-    keyword = raw_keyword.lower()
+    raw_keyword = normalize_search(params.get("keyword", [""])[0]).strip()
+    terms = raw_keyword.split()
     max_days_raw = params.get("maxHoldingDays", [""])[0]
     sort = params.get("sort", ["annualized30d"])[0]
     if sort not in {
-        "name", "issuer", "riskLevel", "holdingDays", "latestNav", "latestNavDate",
+        "name", "issuer", "bank", "riskLevel", "holdingDays", "latestNav", "latestNavDate",
         "annualized7d", "annualized30d", "incomePerTenThousand", "ageDays",
     }:
         sort = "annualized30d"
@@ -296,11 +269,8 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
         products = [item for item in products if item["issuer"] == issuer]
     if risk:
         products = [item for item in products if item["riskLevel"] == risk]
-    if keyword:
-        products = [
-            item for item in products
-            if keyword in f'{item["name"]} {item["shortName"]} {item["issuer"]} {item.get("productCode", "")} {item.get("fundCode", "")} {item.get("bank", "")} {item.get("managerName", "")}'.lower()
-        ]
+    if terms:
+        products = [item for item in products if matches_keyword(item, terms)]
     if max_days_raw:
         try:
             max_days = int(max_days_raw)
@@ -333,7 +303,7 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     if sort == "incomePerTenThousand":
         enriched = add_daily_income(enriched)
 
-    text_sort = sort in {"name", "issuer", "riskLevel", "latestNavDate"}
+    text_sort = sort in {"name", "issuer", "bank", "riskLevel", "latestNavDate"}
 
     def sort_value(item: dict):
         value = item.get(sort)
@@ -353,67 +323,6 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     return [item for _, item in available] + [item for value, item in values if value is None]
 
 
-def refresh_all_latest() -> None:
-    """由服务端定时更新净值，并为缺少历史的产品按批次补拉。"""
-    print("[daily-sync] 开始全量更新", flush=True)
-    products = read_products()
-    by_key = {cache_key(item): item for item in products}
-    collectors = [
-        (JiaoYinCollector(), JIAOYIN_SYNC_DELAY, JIAOYIN_HISTORY_DELAY),
-        (ZhongYinCollector(), ZHONGYIN_SYNC_DELAY, ZHONGYIN_HISTORY_DELAY),
-        (PuYinCollector(), PUYIN_SYNC_DELAY, max(PUYIN_SYNC_DELAY, 0.8)),
-    ]
-    for collector, delay, history_delay in collectors:
-        try:
-            issuer_products = [item for item in products if item.get("issuer") == collector.issuer]
-            if isinstance(collector, PuYinCollector):
-                latest = collector.collect_latest(request_delay=delay, products=issuer_products)
-            else:
-                latest = collector.collect_latest(request_delay=delay)
-            records = []
-            for nav in latest:
-                product = by_key.get(f"{collector.issuer}:{nav.get('fundCode')}")
-                if product:
-                    code = product.get("productCode") or product.get("fundCode", "")
-                    records.append((cache_key(product), collector.issuer, code, product.get("fundCode") or code, nav))
-            written = STORE.cache_latest_batch(records)
-            history_written = 0
-            cooldown = STORE.issuer_cooldown(collector.issuer, HISTORY_FAILURE_COOLDOWN_HOURS)
-            if not cooldown:
-                counts = STORE.history_counts(issuer_products)
-                targets = [
-                    item for item in issuer_products
-                    if counts.get(cache_key(item), 0) < MIN_HISTORY_RECORDS
-                    and not STORE.full_failure(cache_key(item), HISTORY_FAILURE_COOLDOWN_HOURS)
-                ][:HISTORY_BACKFILL_BATCH]
-                for index, product in enumerate(targets):
-                    if index:
-                        time.sleep(history_delay)
-                    key = cache_key(product)
-                    code = product.get("productCode") or product.get("fundCode", "")
-                    fund_code = product.get("fundCode") or code
-                    try:
-                        history = fetch_history(product)
-                        if history:
-                            STORE.save_nav_history(code, history, product.get("source", "官网净值"))
-                            STORE.cache_history(key, collector.issuer, fund_code, history, full=True)
-                            if len(history) >= MIN_HISTORY_RECORDS:
-                                STORE.mark_full_success(key, collector.issuer, fund_code)
-                            history_written += len(history)
-                    except Exception as exc:
-                        STORE.mark_full_failure(key, collector.issuer, fund_code, str(exc))
-                        print(f"[history-sync] {product.get('id')} failed: {exc}", flush=True)
-                        if is_forbidden(exc):
-                            STORE.mark_issuer_cooldown(collector.issuer, "历史接口返回 HTTP 403，暂停该机构历史请求")
-                            break
-            message = f"最新净值写入 {written} 条，历史补拉写入 {history_written} 条"
-            STORE.record_run(f"{collector.issuer}每日净值", "success", message, written)
-            print(f"[daily-sync] {collector.issuer} {message}", flush=True)
-        except Exception as exc:
-            STORE.record_run(f"{collector.issuer}每日净值", "failed", f"本次更新失败，保留已落库数据：{exc}", 0)
-            print(f"[daily-sync] {collector.issuer} failed: {exc}", flush=True)
-
-
 def daily_sync_loop() -> None:
     while True:
         now = datetime.now()
@@ -427,7 +336,7 @@ def daily_sync_loop() -> None:
         print(f"[daily-sync] 下次全量更新：{target:%Y-%m-%d %H:%M}（本机时间）", flush=True)
         time.sleep((target - now).total_seconds())
         try:
-            refresh_all_latest()
+            refresh_all_latest(DB_FILE)
         except Exception as exc:
             print(f"[daily-sync] 全量更新失败：{exc}", flush=True)
 

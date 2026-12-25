@@ -36,7 +36,7 @@
     <section class="workspace" id="products">
       <aside class="filters" aria-label="筛选条件">
         <div class="filter-head"><h2>筛选</h2><button class="text-button" id="reset">重置</button></div>
-        <label class="keyword-filter"><span>关键词</span><input id="keyword" type="search" aria-label="关键词" placeholder="产品名 / 登记编码"></label>
+        <label class="keyword-filter"><span>关键词</span><input id="keyword" type="search" aria-label="关键词，多个词用空格分隔" placeholder="产品名 / 代码 / 机构"></label>
         <button class="filter-toggle" id="filter-toggle" type="button" aria-controls="filter-options" aria-expanded="false">筛选</button>
         <div class="filter-options" id="filter-options">
           <label>发行机构<select id="issuer"><option value="">全部机构</option><option>交银理财</option><option>中银理财</option><option>浦银理财</option><option>宁波银行</option></select></label>
@@ -70,7 +70,7 @@
               <th scope="col"><button type="button" class="sort-button" data-sort="latestNavDate">净值日期</button></th>
               <th scope="col" aria-sort="descending"><button type="button" class="sort-button" data-sort="annualized30d">30日年化</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="ageDays">成立天数</button></th>
-              <th scope="col"><button type="button" class="sort-button" data-sort="issuer">发行机构</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="bank">银行</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="holdingDays">最短持有</button></th>
             </tr></thead>
             <tbody id="mobile-product-rows"></tbody>

@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
-from storage import MAX_HOLDING_DAYS
+from storage import MAX_HOLDING_DAYS, normalize_puyin_risk
 
 
 USER_AGENT = "FinanceRadar/0.1 (personal research tool)"
@@ -543,7 +543,7 @@ class PuYinCollector(BaseCollector):
             "registrationCode": mother.get("registCode") or sale.get("registCode") or "",
             "saleCode": sale.get("saleCode") or "", "subFlag": sale.get("subFlag") or "M",
             "name": name, "shortName": name, "issuer": "浦银理财", "bank": "浦发银行",
-            "riskLevel": risk_code(mother.get("riskLevel") or sale.get("riskLevel") or ""),
+            "riskLevel": risk_code(normalize_puyin_risk(mother.get("riskLevel") or sale.get("riskLevel"))),
             "operationMode": {"1": "封闭式", "2": "开放式"}.get(sale.get("prodMode") or mother.get("prodMode"), ""),
             "holdingDays": holding_days(name),
             "currency": {"CNY": "人民币"}.get(sale.get("currency") or mother.get("currency"), sale.get("currency") or "人民币"),

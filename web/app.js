@@ -31,6 +31,7 @@ function updateMobilePreview() {
   const mobile = active || mobileViewport.matches;
   if (mobile !== mobileProductList) {
     mobileProductList = mobile;
+    if (state.sort === (mobile ? "issuer" : "bank")) state.sort = mobile ? "bank" : "issuer";
     loadProducts({page: 1});
   }
 }
@@ -180,7 +181,7 @@ function appendMobileRows(items) {
       <td>${escapeHtml(item.latestNavDate || "—")}</td>
       <td class="mobile-return ${item.annualized30d < 0 ? "negative" : ""}">${formatPercent(item.annualized30d)}</td>
       <td>${item.ageDays == null ? "—" : `${item.ageDays} 天`}</td>
-      <td>${escapeHtml(item.issuer || "—")}</td>
+      <td>${escapeHtml(item.bank || "—")}</td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
     </tr>`);
   }
@@ -552,7 +553,7 @@ for (const button of sortButtons) {
       state.order = state.order === "asc" ? "desc" : "asc";
     } else {
       state.sort = field;
-      state.order = ["name", "issuer", "riskLevel", "holdingDays"].includes(field) ? "asc" : "desc";
+      state.order = ["name", "issuer", "bank", "riskLevel", "holdingDays"].includes(field) ? "asc" : "desc";
     }
     resetPageAndLoad();
   });

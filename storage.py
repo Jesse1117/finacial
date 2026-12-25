@@ -617,11 +617,18 @@ HEADER_ALIASES = {
 }
 
 
+def normalize_puyin_risk(value: object) -> str:
+    code = str(value or "").strip()
+    return {"01": "R1", "02": "R2", "03": "R3"}.get(code, code)
+
+
 def normalize_product(item: dict) -> dict:
     """将官方导出中常见的中文列名转换成内部字段名。"""
     normalized = {}
     for key, value in item.items():
         normalized[HEADER_ALIASES.get(str(key).strip(), str(key).strip())] = value
+    if normalized.get("issuer") == "浦银理财":
+        normalized["riskLevel"] = normalize_puyin_risk(normalized.get("riskLevel") or normalized.get("risk_level"))
     if normalized.get("holdingDays"):
         digits = "".join(char for char in str(normalized["holdingDays"]) if char.isdigit())
         normalized["holdingDays"] = int(digits or 0)
