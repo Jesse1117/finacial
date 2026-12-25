@@ -47,7 +47,7 @@
 
       <section class="results" aria-label="产品列表">
         <div class="results-head"><div class="results-title"><p class="eyebrow">PRODUCT UNIVERSE</p><h2>净值型理财产品</h2></div><div class="result-controls"><span id="result-count" role="status">-</span><button class="icon-button" id="refresh" title="刷新产品列表" aria-label="刷新产品列表">↻</button></div></div>
-        <div class="table-wrap" id="table-wrap">
+        <div class="table-wrap" id="table-wrap" role="region" aria-label="产品表格" tabindex="0">
           <table class="desktop-products" aria-label="净值型理财产品">
             <thead><tr>
               <th scope="col"><button type="button" class="sort-button" data-sort="name">产品</button></th>
@@ -76,6 +76,10 @@
             <tbody id="mobile-product-rows"></tbody>
           </table>
           <div class="empty" id="empty" hidden>没有找到符合条件的产品</div>
+        </div>
+        <div class="mobile-load-footer" id="mobile-load-footer" hidden>
+          <span id="mobile-load-status" role="status"></span>
+          <button type="button" class="text-button" id="mobile-load-retry" hidden>重试</button>
         </div>
         <div class="table-foot"><span>数据仅供信息整理与分析，不构成投资建议。</span></div>
         <div class="pagination" id="pagination" hidden><button class="page-button" id="prev-page" title="上一页" aria-label="上一页">‹</button><div class="page-numbers" id="page-numbers"></div><button class="page-button" id="next-page" title="下一页" aria-label="下一页">›</button><span class="page-summary" id="page-summary"></span></div>

@@ -1,12 +1,17 @@
-const state = { sort: "annualized30d", order: "desc", maxHoldingDays: "", products: [], page: 1, pageSize: 50, pageCount: 1, total: 0 };
+const state = { sort: "annualized30d", order: "desc", maxHoldingDays: "", page: 1, pageSize: 50, pageCount: 1, total: 0 };
 const $ = (id) => document.getElementById(id);
 const mobileLayout = $("mobile-layout");
 const mobileViewport = window.matchMedia(mobileLayout.media);
 const mobilePreviewButton = $("mobile-preview");
 const productCodeMenu = $("product-code-menu");
+const productTable = $("table-wrap");
+const mobileProductIds = new Set();
 let productCodeTrigger;
 let productCopyTimer;
 let mobilePreviewRequested = false;
+let mobileProductList = mobileViewport.matches;
+let mobileCanLoadMore = false;
+let mobileScrollTop = 0;
 let monitorTimer = null;
 let productSearchTimer;
 let productRequest;
@@ -23,6 +28,11 @@ function updateMobilePreview() {
   mobileLayout.media = active ? "all" : mobileViewport.media;
   mobilePreviewButton.setAttribute("aria-pressed", String(active));
   mobilePreviewButton.textContent = active ? "返回电脑版" : "移动端预览";
+  const mobile = active || mobileViewport.matches;
+  if (mobile !== mobileProductList) {
+    mobileProductList = mobile;
+    loadProducts({page: 1});
+  }
 }
 
 function formatPercent(value) {
@@ -147,11 +157,20 @@ function renderRows(items) {
       <td><button class="details-button" data-id="${escapeHtml(item.id)}">查看详情</button></td>
     </tr>`).join("");
 
-  $("mobile-product-rows").innerHTML = items.map((item) => {
+  mobileProductIds.clear();
+  $("mobile-product-rows").replaceChildren();
+  appendMobileRows(items);
+}
+
+function appendMobileRows(items) {
+  const rows = [];
+  for (const item of items) {
+    if (mobileProductIds.has(item.id)) continue;
+    mobileProductIds.add(item.id);
     const income = dailyIncome(item);
     const productCode = escapeHtml(item.productCode);
     const codeMenuButton = productCode ? `<button type="button" class="product-code-toggle" aria-label="产品代码操作" aria-controls="product-code-menu" aria-expanded="false">⋯</button>` : "";
-    return `<tr data-id="${escapeHtml(item.id)}">
+    rows.push(`<tr data-id="${escapeHtml(item.id)}">
       <th scope="row">
         <button type="button" class="mobile-product-name" aria-haspopup="dialog">${escapeHtml(item.name)}</button>
         <div class="mobile-product-actions"><span class="product-code">${productCode}</span>${codeMenuButton}</div>
@@ -163,8 +182,9 @@ function renderRows(items) {
       <td>${item.ageDays == null ? "—" : `${item.ageDays} 天`}</td>
       <td>${escapeHtml(item.issuer || "—")}</td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
-    </tr>`;
-  }).join("");
+    </tr>`);
+  }
+  $("mobile-product-rows").insertAdjacentHTML("beforeend", rows.join(""));
 }
 
 function renderPagination() {
@@ -186,6 +206,8 @@ function renderPagination() {
 }
 
 function showProductSearchPending(reason, page) {
+  mobileCanLoadMore = false;
+  setMobileLoadStatus("");
   const loadingPage = reason === "page";
   const loadingText = loadingPage
     ? `正在加载第 ${page} 页…`
@@ -195,19 +217,37 @@ function showProductSearchPending(reason, page) {
         ? "正在恢复全部产品…"
         : "正在加载产品…";
   $("result-count").textContent = loadingText;
-  $("table-wrap").setAttribute("aria-busy", "true");
-  for (const button of sortButtons) button.disabled = true;
   $("empty").hidden = true;
   if (loadingPage) $("page-summary").textContent = `正在加载第 ${page} 页…`;
   else $("pagination").hidden = true;
 }
 
-async function loadProducts({page = state.page, reason = "load"} = {}) {
+function setMobileLoadStatus(message, retry = false) {
+  $("mobile-load-footer").hidden = !message;
+  $("mobile-load-status").textContent = message;
+  $("mobile-load-retry").hidden = !retry;
+}
+
+function loadNextMobilePage(retry = false) {
+  if (!mobileCanLoadMore || productRequest || !productTable.clientHeight) return;
+  if (!retry && (!$("mobile-load-retry").hidden || productTable.scrollHeight - productTable.clientHeight - productTable.scrollTop > 8)) return;
+  loadProducts({page: state.page + 1, reason: "append"});
+}
+
+function setProductLoading(loading) {
+  productTable.setAttribute("aria-busy", String(loading));
+  for (const button of sortButtons) button.disabled = loading;
+}
+
+async function loadProducts({page = mobileProductList ? 1 : state.page, reason = "load"} = {}) {
   clearTimeout(productSearchTimer);
   productRequest?.abort();
   const request = new AbortController();
   productRequest = request;
-  showProductSearchPending(reason, page);
+  const append = reason === "append";
+  setProductLoading(true);
+  if (append) setMobileLoadStatus("正在加载...");
+  else showProductSearchPending(reason, page);
 
   const params = new URLSearchParams();
   const keyword = $("keyword").value.trim();
@@ -228,21 +268,34 @@ async function loadProducts({page = state.page, reason = "load"} = {}) {
     if (!response.ok) throw new Error("product search failed");
     const payload = await response.json();
     if (request.signal.aborted) return;
-    state.products = payload.items;
     state.total = payload.total;
     state.page = payload.page;
     state.pageCount = payload.pageCount;
-    renderSortHeaders(params.get("sort"), params.get("order"));
-    renderSummary(payload.items);
-    renderRows(payload.items);
-    renderPagination();
-    if (reason === "page" && (mobileViewport.matches || mobilePreviewRequested)) {
-      document.querySelector(".results-head").scrollIntoView({block: "start"});
+    if (append) {
+      const scrollTop = productTable.scrollTop;
+      if (payload.page === page) appendMobileRows(payload.items);
+      $("result-count").textContent = `${state.total} 个产品`;
+      setMobileLoadStatus("");
+      productTable.scrollTop = scrollTop;
+      mobileScrollTop = productTable.scrollTop;
+    } else {
+      renderSortHeaders(params.get("sort"), params.get("order"));
+      renderSummary(payload.items);
+      renderRows(payload.items);
+      if (mobileProductList) {
+        productTable.scrollTop = 0;
+        mobileScrollTop = 0;
+      } else {
+        renderPagination();
+      }
     }
+    mobileCanLoadMore = mobileProductList && state.page < state.pageCount;
     $("as-of").textContent = `页面更新 ${new Date(payload.asOf).toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit"})}`;
   } catch (_) {
     if (!request.signal.aborted) {
-      if (reason === "page") {
+      if (append) {
+        setMobileLoadStatus("加载失败，请重试", true);
+      } else if (reason === "page") {
         renderPagination();
         $("result-count").textContent = `第 ${page} 页加载失败，请重试`;
       } else {
@@ -250,9 +303,9 @@ async function loadProducts({page = state.page, reason = "load"} = {}) {
       }
     }
   } finally {
-    if (!request.signal.aborted) {
-      $("table-wrap").setAttribute("aria-busy", "false");
-      for (const button of sortButtons) button.disabled = false;
+    if (productRequest === request && !request.signal.aborted) {
+      productRequest = null;
+      setProductLoading(false);
     }
   }
 }
@@ -512,6 +565,13 @@ mobilePreviewButton.addEventListener("click", () => {
   updateMobilePreview();
 });
 mobileViewport.addEventListener("change", updateMobilePreview);
+productTable.addEventListener("scroll", () => {
+  const scrollTop = productTable.scrollTop;
+  const movedDown = scrollTop > mobileScrollTop;
+  mobileScrollTop = scrollTop;
+  if (movedDown) loadNextMobilePage();
+}, {passive: true});
+$("mobile-load-retry").addEventListener("click", () => loadNextMobilePage(true));
 
 $("product-rows").addEventListener("click", (event) => {
   const button = event.target.closest(".details-button");
@@ -542,6 +602,7 @@ window.addEventListener("resize", () => closeProductCodeMenu());
 $("keyword").addEventListener("input", () => {
   clearTimeout(productSearchTimer);
   productRequest?.abort();
+  setProductLoading(true);
   showProductSearchPending("filter", 1);
   productSearchTimer = setTimeout(resetPageAndLoad, 180);
 });
