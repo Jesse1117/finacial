@@ -7,11 +7,12 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/pagination.css">
   <link rel="stylesheet" href="/detail-status.css">
+  <link rel="stylesheet" href="/mobile.css" media="(max-width: 900px)">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">F</span><span>理财雷达</span></div>
-    <nav><a class="active" href="/">产品筛选</a><a href="#monitors">额度监测</a><a href="#sources">数据来源</a></nav>
+    <nav aria-label="页面导航"><a class="active" href="#products">产品筛选</a><a href="#monitors">额度监测</a><a href="#sources">数据来源</a></nav>
     <div class="topbar-meta"><span class="live-dot"></span><span id="as-of">读取中</span><button class="logout-button" id="logout" title="退出登录">退出</button></div>
   </header>
 
@@ -32,19 +33,22 @@
       <div><span>需要留意更新</span><strong class="warning-text" id="stale-count">-</strong></div>
     </section>
 
-    <section class="workspace">
+    <section class="workspace" id="products">
       <aside class="filters" aria-label="筛选条件">
         <div class="filter-head"><h2>筛选</h2><button class="text-button" id="reset">重置</button></div>
-        <label>关键词<input id="keyword" type="search" placeholder="产品名 / 登记编码"></label>
-        <label>发行机构<select id="issuer"><option value="">全部机构</option><option>交银理财</option><option>中银理财</option><option>浦银理财</option><option>宁波银行</option></select></label>
-        <label>风险等级<select id="risk"><option value="">全部风险</option><option value="R1">R1 低风险</option><option value="R2">R2 中低风险</option><option value="R3">R3 中风险</option></select></label>
-        <fieldset><legend>最短持有期</legend><div class="choice-grid"><button data-days="" class="choice selected">不限</button><button data-days="7" class="choice">≤ 7天</button><button data-days="30" class="choice">≤ 30天</button><button data-days="90" class="choice">≤ 90天</button></div></fieldset>
-        <div class="filter-note"><span class="note-icon">i</span><p>列表与详情优先读取本地数据库；风控期间可只更新当前净值，不请求历史接口。</p></div>
+        <label class="keyword-filter">关键词<input id="keyword" type="search" placeholder="产品名 / 登记编码"></label>
+        <button class="filter-toggle" id="filter-toggle" type="button" aria-controls="filter-options" aria-expanded="false">更多筛选</button>
+        <div class="filter-options" id="filter-options">
+          <label>发行机构<select id="issuer"><option value="">全部机构</option><option>交银理财</option><option>中银理财</option><option>浦银理财</option><option>宁波银行</option></select></label>
+          <label>风险等级<select id="risk"><option value="">全部风险</option><option value="R1">R1 低风险</option><option value="R2">R2 中低风险</option><option value="R3">R3 中风险</option></select></label>
+          <fieldset><legend>最短持有期</legend><div class="choice-grid"><button data-days="" class="choice selected">不限</button><button data-days="7" class="choice">≤ 7天</button><button data-days="30" class="choice">≤ 30天</button><button data-days="90" class="choice">≤ 90天</button></div></fieldset>
+          <div class="filter-note"><span class="note-icon">i</span><p>列表与详情优先读取本地数据库；风控期间可只更新当前净值，不请求历史接口。</p></div>
+        </div>
       </aside>
 
       <section class="results" aria-label="产品列表">
         <div class="results-head"><div><p class="eyebrow">PRODUCT UNIVERSE</p><h2>净值型理财产品</h2></div><div class="result-controls"><span id="result-count" role="status">-</span><select id="sort"><option value="annualized30d">近30日年化</option><option value="annualized7d">近7日年化</option><option value="latestNav">单位净值</option><option value="holdingDays">持有期限</option><option value="latestNavDate">净值日期</option></select><button class="icon-button" id="refresh" title="刷新产品列表" aria-label="刷新产品列表">↻</button></div></div>
-        <div class="table-wrap" id="table-wrap"><table><thead><tr><th>产品</th><th>发行机构</th><th>风险 / 持有期</th><th>最新净值</th><th>近7日年化</th><th>近30日年化</th><th>净值日期</th><th></th></tr></thead><tbody id="product-rows"></tbody></table><div class="empty" id="empty" hidden>没有找到符合条件的产品</div></div>
+        <div class="table-wrap" id="table-wrap"><table role="table" aria-label="净值型理财产品"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">产品</th><th scope="col" role="columnheader">发行机构</th><th scope="col" role="columnheader">风险 / 持有期</th><th scope="col" role="columnheader">最新净值</th><th scope="col" role="columnheader">近7日年化</th><th scope="col" role="columnheader">近30日年化</th><th scope="col" role="columnheader">净值日期</th><th scope="col" role="columnheader" aria-label="操作"></th></tr></thead><tbody id="product-rows" role="rowgroup"></tbody></table><div class="empty" id="empty" hidden>没有找到符合条件的产品</div></div>
         <div class="table-foot"><span>数据仅供信息整理与分析，不构成投资建议。</span><span id="foot-source">来源状态读取中</span></div>
         <div class="pagination" id="pagination" hidden><button class="page-button" id="prev-page" title="上一页" aria-label="上一页">‹</button><div class="page-numbers" id="page-numbers"></div><button class="page-button" id="next-page" title="下一页" aria-label="下一页">›</button><span class="page-summary" id="page-summary"></span></div>
       </section>

@@ -40,15 +40,15 @@ function renderRows(items) {
   $("result-count").textContent = `${state.total || items.length} 个产品`;
   $("empty").hidden = items.length > 0;
   $("product-rows").innerHTML = items.map((item) => `
-    <tr>
-      <td><div class="product-name">${item.name}</div><div class="product-code">${item.productCode}</div></td>
-      <td>${item.issuer}<div class="subtle">${item.bank}</div></td>
-      <td><span class="risk-pill">${item.riskLevel}</span><span class="subtle">${item.holdingDays}天</span></td>
-      <td><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></td>
-      <td><span class="return">${formatPercent(item.annualized7d)}</span></td>
-      <td><span class="return">${formatPercent(item.annualized30d)}</span></td>
-      <td><span>${item.latestNavDate || "-"}</span><span class="freshness ${item.freshness}">${freshnessLabel(item)}</span></td>
-      <td><button class="details-button" data-id="${item.id}">查看详情</button></td>
+    <tr role="row">
+      <td class="product-identity" role="cell"><div class="product-name">${escapeHtml(item.name)}</div><div class="product-code">${escapeHtml(item.productCode)}</div></td>
+      <td role="cell"><span class="card-label" aria-hidden="true">发行机构</span>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
+      <td role="cell"><span class="card-label" aria-hidden="true">风险 / 持有期</span><span class="risk-pill">${escapeHtml(item.riskLevel)}</span><span class="subtle">${escapeHtml(item.holdingDays)}天</span></td>
+      <td role="cell"><span class="card-label" aria-hidden="true">最新净值</span><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></td>
+      <td role="cell"><span class="card-label" aria-hidden="true">近7日年化</span><span class="return">${formatPercent(item.annualized7d)}</span></td>
+      <td role="cell"><span class="card-label" aria-hidden="true">近30日年化</span><span class="return">${formatPercent(item.annualized30d)}</span></td>
+      <td role="cell"><span class="card-label" aria-hidden="true">净值日期</span><span>${escapeHtml(item.latestNavDate || "-")}</span><span class="freshness ${escapeHtml(item.freshness)}">${escapeHtml(freshnessLabel(item))}</span></td>
+      <td class="product-action" role="cell"><button class="details-button" data-id="${escapeHtml(item.id)}">查看详情</button></td>
     </tr>`).join("");
   document.querySelectorAll(".details-button").forEach((button) => button.addEventListener("click", () => showDetail(button.dataset.id)));
 }
@@ -119,6 +119,9 @@ async function loadProducts({page = state.page, reason = "load"} = {}) {
     renderSummary(payload.items);
     renderRows(payload.items);
     renderPagination();
+    if (reason === "page" && window.matchMedia("(max-width: 900px)").matches) {
+      document.querySelector(".results-head").scrollIntoView({block: "start"});
+    }
     $("as-of").textContent = `页面更新 ${new Date(payload.asOf).toLocaleTimeString("zh-CN", {hour:"2-digit", minute:"2-digit"})}`;
   } catch (_) {
     if (!request.signal.aborted) {
@@ -436,6 +439,12 @@ $("issuer").addEventListener("change", resetPageAndLoad);
 $("risk").addEventListener("change", resetPageAndLoad);
 $("sort").addEventListener("change", resetPageAndLoad);
 $("refresh").addEventListener("click", () => loadProducts());
+$("filter-toggle").addEventListener("click", (event) => {
+  const button = event.currentTarget;
+  const expanded = button.getAttribute("aria-expanded") === "false";
+  button.setAttribute("aria-expanded", String(expanded));
+  button.textContent = expanded ? "收起筛选" : "更多筛选";
+});
 $("reset").addEventListener("click", () => {
   $("keyword").value = "";
   $("issuer").value = "";

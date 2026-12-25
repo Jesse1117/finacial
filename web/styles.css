@@ -12,6 +12,9 @@
 .detail-monitor h3 { margin: 0 0 8px; font-size: 14px; }
 .detail-monitor-form { grid-template-columns: 1fr 1fr auto; }
 .detail-monitor[hidden], .detail-monitor [hidden] { display: none; }
+.filter-options { display: contents; }
+.filter-toggle, .card-label, .pagination[hidden] { display: none; }
+.monitor-row { overflow-wrap: anywhere; }
 @media (max-width: 560px) {
   .detail-monitor-form { grid-template-columns: 1fr 1fr; }
 }
