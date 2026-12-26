@@ -60,7 +60,7 @@ def is_forbidden(exc: Exception) -> bool:
     return isinstance(exc, HTTPError) and exc.code == 403
 
 
-def fetch_history(product: dict) -> list[dict]:
+def fetch_history(product: dict, collector: JiaoYinCollector | ZhongYinCollector | PuYinCollector) -> list[dict]:
     """按机构调用官网净值接口获取历史。"""
     issuer = product.get("issuer")
     fund_code = product.get("fundCode") or product.get("productCode")
@@ -79,7 +79,7 @@ def fetch_history(product: dict) -> list[dict]:
     if issuer == "中银理财":
         return ZhongYinCollector._history(fund_code)
     if issuer == "浦银理财":
-        return PuYinCollector._history(product)
+        return collector._history(product)
     return product.get("navHistory", [])
 
 
@@ -123,7 +123,7 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
                     code = product.get("productCode") or product.get("fundCode", "")
                     fund_code = product.get("fundCode") or code
                     try:
-                        history = fetch_history(product)
+                        history = fetch_history(product, collector)
                         if history:
                             store.save_nav_history(code, history, product.get("source", "官网净值"))
                             store.cache_history(key, collector.issuer, fund_code, history, full=True)
@@ -146,6 +146,9 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
             failed = True
             store.record_run(f"{collector.issuer}每日净值", "failed", f"本次更新失败，保留已落库数据：{exc}", 0)
             print(f"[nav-update] {collector.issuer} failed: {exc}", flush=True)
+        finally:
+            if isinstance(collector, PuYinCollector):
+                collector.close()
     return not failed
 
 

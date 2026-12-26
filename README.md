@@ -11,7 +11,7 @@ Windows 下双击项目根目录的 `FinanceNAV.exe`，即可在右下角通知�
 运行时请把 `FinanceNAV.exe`、`FinanceNAV.runtime` 和原有 `data` 目录放在一起。修改代码或网页后，可停止应用并重新打包：
 
 ```powershell
-python -m pip install PyInstaller pystray==0.19.5
+python -m pip install PyInstaller pystray==0.19.5 -r requirements-puyin.txt
 .\deploy\windows\build.ps1
 ```
 
@@ -81,7 +81,16 @@ python auth.py add admin
 
 `data/products.json` 保存产品目录和导入时的净值，定时采集的净值写入 SQLite。数据仅用于信息整理和分析，不代表实时行情或投资建议。
 
-交银、中银和浦银的公开入口已经接入采集器。浦银官网原始接口返回的是产品母子记录，采集器按官网页面规则合并母子产品，并过滤停售和私募产品。浦银采集器按最新记录流读取前 5 页，历史净值按产品分批补拉。
+交银、中银和浦银的公开入口已经接入采集器。浦银官网原始接口返回的是产品母子记录，采集器按官网页面规则合并母子产品，并过滤停售和私募产品。浦银采集器按产品代码分批请求最新和历史净值。
+
+浦银采集通过无头 Chromium 访问官网。Linux 部署时，使用服务使用的 Python 安装 Playwright，并以服务运行账号安装浏览器：
+
+```bash
+python3 -m pip install -r requirements-puyin.txt
+python3 -m playwright install --with-deps chromium
+```
+
+Windows 默认使用已安装的 Microsoft Edge，也可将环境变量 `FINANCE_PUYIN_BROWSER_CHANNEL` 设置为 `chrome` 来使用已安装的 Google Chrome。定时任务和 `update_nav.py` 都使用同一配置。
 
 ```powershell
 python sync.py --live --issuer puyin

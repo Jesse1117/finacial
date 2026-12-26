@@ -8,6 +8,7 @@ from collectors import JiaoYinCollector, PuYinCollector, SourceRegistry, ZhongYi
 import json
 from pathlib import Path
 import argparse
+from contextlib import closing
 from storage import MAX_HOLDING_DAYS, FinanceStore, read_import_file
 
 
@@ -44,6 +45,9 @@ if __name__ == "__main__":
             print(f"正在同步 {collector.issuer} ...")
             if isinstance(collector, JiaoYinCollector):
                 live.extend(collector.collect(args.limit, args.keyword))
+            elif isinstance(collector, PuYinCollector):
+                with closing(collector):
+                    live.extend(collector.collect(args.limit))
             else:
                 live.extend(collector.collect(args.limit))
         issuers = {item["issuer"] for item in live}

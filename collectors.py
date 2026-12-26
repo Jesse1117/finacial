@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
 import time
-import ssl
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -53,31 +55,6 @@ def fetch_json(url: str, payload: dict | None = None) -> dict:
         return json.loads(fetch_text(url))
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     return json.loads(fetch_text(url, body, "application/json"))
-
-
-SPDB_SSL = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-SPDB_SSL.check_hostname = False
-SPDB_SSL.verify_mode = ssl.CERT_NONE
-SPDB_SSL.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0)
-
-
-def fetch_spdb_json(payload: dict) -> dict:
-    """浦银官网仍使用较旧 TLS，单独使用兼容连接并保留官网请求头。"""
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    request = Request(
-        "https://www.spdb-wm.com/api/search",
-        data=body,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/json, text/plain, */*",
-            "Content-Type": "application/json",
-            "Origin": "https://www.spdb-wm.com",
-            "Referer": "https://www.spdb-wm.com/financialProducts/",
-        },
-        method="POST",
-    )
-    with urlopen(request, timeout=30, context=SPDB_SSL) as response:
-        return json.loads(response.read().decode("utf-8", errors="replace"))
 
 
 def post_jiaoyin(path: str, payload: dict) -> dict:
@@ -491,6 +468,54 @@ class PuYinCollector(BaseCollector):
     source = "https://www.spdb-wm.com/financialProducts/"
     api_url = "https://www.spdb-wm.com/api/search"
 
+    def __init__(self):
+        self._resources = ExitStack()
+        self._page = None
+
+    def close(self) -> None:
+        self._page = None
+        self._resources.close()
+
+    def _fetch_json(self, payload: dict) -> dict:
+        if self._page is None:
+            try:
+                from playwright.sync_api import sync_playwright
+            except ImportError as exc:
+                raise RuntimeError("浦银采集需要安装 Playwright，请参阅 README") from exc
+
+            with ExitStack() as resources:
+                playwright = resources.enter_context(sync_playwright())
+                channel = os.getenv("FINANCE_PUYIN_BROWSER_CHANNEL") or ("msedge" if os.name == "nt" else None)
+                browser = playwright.chromium.launch(channel=channel, timeout=30_000)
+                resources.callback(browser.close)
+                page = browser.new_page()
+                response = page.goto(self.source, wait_until="domcontentloaded", timeout=30_000)
+                if response is None or not response.ok:
+                    raise RuntimeError(f"浦银官网查询页加载失败：{response.status if response else '无响应'}")
+                self._page = page
+                self._resources = resources.pop_all()
+
+        # Run fetch in the Chromium page so it uses the browser's HTTPS stack.
+        status, body = self._page.evaluate(
+            """async ({url, payload}) => {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload),
+                    redirect: 'error',
+                    signal: AbortSignal.timeout(30000),
+                });
+                return [response.status, await response.text()];
+            }""",
+            {"url": self.api_url, "payload": payload},
+        )
+        if not 200 <= status < 300:
+            raise HTTPError(self.api_url, status, "浦银官网接口请求失败", {}, None)
+        response = json.loads(body)
+        if not isinstance(response, dict) or not isinstance(response.get("data"), dict):
+            raise ValueError("浦银官网返回的净值数据格式异常")
+        return response
+
     @staticmethod
     def _payload(child: int, page: int, size: int, searchword: str = "") -> dict:
         return {
@@ -505,7 +530,7 @@ class PuYinCollector(BaseCollector):
         return [row for row in rows if row.get("raiseType") != "2" and row.get("prodStatus") != "10"]
 
     def _catalog(self) -> list[dict]:
-        response = fetch_spdb_json(self._payload(1007, 1, 99999))
+        response = self._fetch_json(self._payload(1007, 1, 99999))
         return self._active_rows(response.get("data", {}).get("content", []) or [])
 
     @staticmethod
@@ -563,9 +588,8 @@ class PuYinCollector(BaseCollector):
             return f"(subShareCode='{product.get('saleCode') or product.get('fundCode')}')"
         return f"(prodRegCode='{product.get('registrationCode') or product.get('fundCode')}')"
 
-    @classmethod
-    def _query_nav(cls, product: dict, size: int = 999) -> list[dict]:
-        response = fetch_spdb_json(cls._payload(1008, 1, size, cls._searchword(product)))
+    def _query_nav(self, product: dict, size: int = 999) -> list[dict]:
+        response = self._fetch_json(self._payload(1008, 1, size, self._searchword(product)))
         return response.get("data", {}).get("content", []) or []
 
     @staticmethod
@@ -583,13 +607,11 @@ class PuYinCollector(BaseCollector):
             })
         return result
 
-    @classmethod
-    def _history(cls, product: dict) -> list[dict]:
-        return cls._to_history(cls._query_nav(product, 999))
+    def _history(self, product: dict) -> list[dict]:
+        return self._to_history(self._query_nav(product, 999))
 
-    @classmethod
-    def _latest(cls, product: dict) -> list[dict]:
-        history = cls._to_history(cls._query_nav(product, 1))
+    def _latest(self, product: dict) -> list[dict]:
+        history = self._to_history(self._query_nav(product, 1))
         return history[-1:] if history else []
 
     def collect_latest(self, request_delay: float = 0.3, progress=None, products: list[dict] | None = None) -> list[dict]:
@@ -618,7 +640,7 @@ class PuYinCollector(BaseCollector):
             if not terms:
                 continue
             searchword = "(" + " or ".join(terms) + ")"
-            response = fetch_spdb_json(self._payload(1008, 1, 20000, searchword))
+            response = self._fetch_json(self._payload(1008, 1, 20000, searchword))
             rows = response.get("data", {}).get("content", []) or []
             # 官网接口按净值日期倒序返回；每个 share/registration 首次出现的记录就是最新值。
             for row in rows:
