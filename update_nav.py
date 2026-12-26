@@ -32,7 +32,7 @@ MIN_HISTORY_RECORDS = 30
 HISTORY_BACKFILL_BATCH = int(os.getenv("FINANCE_HISTORY_BACKFILL_BATCH", "50"))
 
 
-def read_products(data_dir: Path) -> list[dict]:
+def read_products(data_dir: Path, *, include_long_holding: bool = False) -> list[dict]:
     catalog = data_dir / "products.json"
     discovered = data_dir / "discovered-products.json"
     with catalog.open("r", encoding="utf-8") as handle:
@@ -46,10 +46,11 @@ def read_products(data_dir: Path) -> list[dict]:
     for product in products:
         code = str(product.get("productCode") or product.get("fundCode") or "").strip()
         if code:
+            product["holdingDays"] = int(product.get("holdingDays") or product.get("holding_days") or 0)
             if product.get("issuer") == "浦银理财":
                 product["riskLevel"] = normalize_puyin_risk(product.get("riskLevel") or product.get("risk_level"))
             unique[f'{product.get("issuer", "")}:{code}'] = product
-    return [product for product in unique.values() if product.get("holdingDays", 0) <= MAX_HOLDING_DAYS]
+    return [product for product in unique.values() if include_long_holding or product["holdingDays"] <= MAX_HOLDING_DAYS]
 
 
 def cache_key(product: dict) -> str:
@@ -152,7 +153,7 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
     return not failed
 
 
-def refresh_all_latest(db_path: Path) -> int:
+def refresh_all_latest(db_path: Path, *, prune_only: bool = False) -> int:
     """运行一次更新。返回 0 表示成功，1 表示更新有失败，2 表示已有任务。"""
     db_path = db_path.resolve()
     lock_path = db_path.with_name(db_path.name + "-nav-update.lock")
@@ -170,8 +171,13 @@ def refresh_all_latest(db_path: Path) -> int:
             print("[nav-update] 已有净值更新正在运行，请稍后重试。", flush=True)
             return 2
 
-        products = read_products(db_path.parent)
+        catalog = read_products(db_path.parent, include_long_holding=True)
         store = FinanceStore(db_path)
+        deleted = store.prune_long_holding_products(catalog)
+        print(f"[nav-update] 已清理最短持有期超过 {MAX_HOLDING_DAYS} 天的产品：{deleted} 个", flush=True)
+        if prune_only:
+            return 0
+        products = [item for item in catalog if item["holdingDays"] <= MAX_HOLDING_DAYS]
         with closing(store.connect()) as db:
             needs_seed = db.execute("SELECT 1 FROM products LIMIT 1").fetchone() is None
         if needs_seed:
@@ -188,9 +194,10 @@ def main() -> int:
         "--data-dir", type=Path, default=Path(__file__).resolve().parent / "data",
         help="包含 products.json 和 finance.db 的目录（默认使用项目的 data 目录）",
     )
+    parser.add_argument("--prune-only", action="store_true", help="只清理最短持有期超过 30 天的产品和净值")
     args = parser.parse_args()
     try:
-        return refresh_all_latest(args.data_dir / "finance.db")
+        return refresh_all_latest(args.data_dir / "finance.db", prune_only=args.prune_only)
     except (OSError, ValueError) as exc:
         print(f"[nav-update] 更新失败：{exc}", file=sys.stderr, flush=True)
         return 1

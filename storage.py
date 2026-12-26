@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 
-MAX_HOLDING_DAYS = 90
+MAX_HOLDING_DAYS = 30
 
 
 SCHEMA = """
@@ -137,6 +137,41 @@ class FinanceStore:
         db = sqlite3.connect(self.db_path)
         db.row_factory = sqlite3.Row
         return db
+
+    def prune_long_holding_products(self, catalog: list[dict]) -> int:
+        """Delete products above the holding limit and their net values atomically."""
+        excluded = [item for item in catalog if item["holdingDays"] > MAX_HOLDING_DAYS]
+        retained = [item for item in catalog if item["holdingDays"] <= MAX_HOLDING_DAYS]
+        retained_codes = {code for item in retained for code in (item.get("productCode"), item.get("fundCode")) if code}
+        retained_keys = {
+            f'{item.get("issuer", "")}:{code}'
+            for item in retained for code in (item.get("productCode"), item.get("fundCode")) if code
+        }
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            long_rows = db.execute("SELECT issuer, product_code FROM products WHERE holding_days > ?", (MAX_HOLDING_DAYS,))
+            targets = {(row["issuer"], row["product_code"]) for row in long_rows}
+            cache_keys = {f"{issuer}:{code}" for issuer, code in targets}
+            history_codes = {code for _, code in targets}
+            for item in excluded:
+                issuer = item.get("issuer", "")
+                code = str(item.get("productCode") or item["fundCode"]).strip()
+                fund_code = str(item.get("fundCode") or code).strip()
+                targets.add((issuer, code))
+                cache_keys.update((f"{issuer}:{code}", f"{issuer}:{fund_code}"))
+                history_codes.update((code, fund_code))
+
+            deleted = db.executemany("DELETE FROM products WHERE issuer = ? AND product_code = ?", targets).rowcount
+            db.executemany(
+                """DELETE FROM nav_history WHERE product_code = ?
+                   AND NOT EXISTS (SELECT 1 FROM products WHERE product_code = nav_history.product_code)""",
+                ((code,) for code in history_codes - retained_codes),
+            )
+            surviving_keys = {f'{row["issuer"]}:{row["product_code"]}' for row in db.execute("SELECT issuer, product_code FROM products")}
+            cache_targets = [(key,) for key in cache_keys - retained_keys - surviving_keys]
+            db.executemany("DELETE FROM nav_cache WHERE cache_key = ?", cache_targets)
+            db.executemany("DELETE FROM nav_cache_meta WHERE cache_key = ?", cache_targets)
+        return deleted
 
     def import_products(self, products: list[dict], source: str = "导入文件") -> int:
         now = datetime.now().isoformat(timespec="seconds")
