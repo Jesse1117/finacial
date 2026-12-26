@@ -196,6 +196,41 @@ def add_daily_income(items: list[dict]) -> list[dict]:
     return result
 
 
+def add_since_inception_returns(items: list[dict]) -> list[dict]:
+    dates = []
+    requests = []
+    for item in items:
+        try:
+            inception = parse_iso(item["inceptionDate"])
+            elapsed = (parse_iso(item["latestNavDate"]) - inception).days
+        except (KeyError, TypeError, ValueError):
+            inception, elapsed = None, 0
+        dates.append((inception, elapsed))
+        if elapsed > 0:
+            code = item.get("productCode") if item.get("issuer") != "宁波银行" else None
+            requests.append((cache_key(item), code, inception.isoformat()))
+
+    initial_values = STORE.unit_nav_on_dates(requests)
+    result = []
+    for item, (inception, elapsed) in zip(items, dates):
+        value = None
+        if elapsed > 0:
+            day = inception.isoformat()
+            initial = initial_values.get((cache_key(item), day))
+            if initial is None:
+                initial = next((nav.get("unitNav") for nav in item.get("navHistory", []) if nav["date"] == day), None)
+            latest = item.get("latestNav")
+            if initial is not None and latest is not None and initial > 0 and latest > 0:
+                try:
+                    annualized = (latest / initial) ** (365 / elapsed) - 1
+                    if math.isfinite(annualized):
+                        value = annualized
+                except OverflowError:
+                    pass
+        result.append({**item, "annualizedSinceInception": value})
+    return result
+
+
 def product_data_revision() -> tuple:
     revisions = []
     for path in (DATA_FILE, DISCOVERED_PRODUCTS_FILE, DB_FILE, DB_FILE.with_name(DB_FILE.name + "-wal")):
@@ -260,7 +295,7 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     sort = params.get("sort", ["annualized30d"])[0]
     if sort not in {
         "name", "issuer", "bank", "riskLevel", "holdingDays", "latestNav", "latestNavDate",
-        "annualized7d", "annualized30d", "incomePerTenThousand", "ageDays",
+        "annualized7d", "annualized30d", "annualizedSinceInception", "incomePerTenThousand", "ageDays",
     }:
         sort = "annualized30d"
     order = params.get("order", ["desc"])[0]
@@ -302,6 +337,8 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
 
     if sort == "incomePerTenThousand":
         enriched = add_daily_income(enriched)
+    elif sort == "annualizedSinceInception":
+        enriched = add_since_inception_returns(enriched)
 
     text_sort = sort in {"name", "issuer", "bank", "riskLevel", "latestNavDate"}
 
@@ -524,6 +561,8 @@ class Handler(BaseHTTPRequestHandler):
             page_items = products[start:start + page_size]
             if page_items and "incomePerTenThousand" not in page_items[0]:
                 page_items = add_daily_income(page_items)
+            if page_items and "annualizedSinceInception" not in page_items[0]:
+                page_items = add_since_inception_returns(page_items)
             self.send_json({
                 "items": page_items,
                 "total": total,
@@ -543,7 +582,7 @@ class Handler(BaseHTTPRequestHandler):
             product_id = parsed.path.rsplit("/", 1)[-1]
             product = next((p for p in read_products() if p["id"] == product_id), None)
             if product:
-                self.send_json(enrich(product, local_history(product)))
+                self.send_json(add_since_inception_returns([enrich(product, local_history(product))])[0])
             else:
                 self.send_json({"error": "产品不存在"}, 404)
             return
