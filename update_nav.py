@@ -11,9 +11,10 @@ import time
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 
-from collectors import JiaoYinCollector, PuYinCollector, ZhongYinCollector, normalize_date, post_jiaoyin
+from collectors import JiaoYinCollector, PuYinCollector, SchroderCollector, ZhongYinCollector, normalize_date, post_jiaoyin
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_puyin_risk
 
 if os.name == "nt":
@@ -30,16 +31,33 @@ JIAOYIN_HISTORY_DELAY = float(os.getenv("FINANCE_JIAOYIN_HISTORY_DELAY", "1.5"))
 ZHONGYIN_HISTORY_DELAY = float(os.getenv("FINANCE_ZHONGYIN_HISTORY_DELAY", "1.0"))
 MIN_HISTORY_RECORDS = 30
 HISTORY_BACKFILL_BATCH = int(os.getenv("FINANCE_HISTORY_BACKFILL_BATCH", "50"))
+SCHRODER_CATALOG = "schroder-products.json"
+SCHRODER_SEED_CATALOG = "schroder-products.seed.json"
+SCHRODER_KNOWN_SHARES = ("182681017A", "182681061A", "182681082B")
+
+
+def read_schroder_catalog(data_dir: Path) -> dict[str, dict]:
+    products = {}
+    for name in (SCHRODER_SEED_CATALOG, SCHRODER_CATALOG):
+        try:
+            with (data_dir / name).open("r", encoding="utf-8") as handle:
+                for product in json.load(handle):
+                    products[product["productCode"]] = product
+        except FileNotFoundError:
+            pass
+    return products
 
 
 def read_products(data_dir: Path, *, include_long_holding: bool = False) -> list[dict]:
     catalog = data_dir / "products.json"
-    discovered = data_dir / "discovered-products.json"
     with catalog.open("r", encoding="utf-8") as handle:
         products = json.load(handle)
-    if discovered.exists():
-        with discovered.open("r", encoding="utf-8") as handle:
+    try:
+        with (data_dir / "discovered-products.json").open("r", encoding="utf-8") as handle:
             products.extend(json.load(handle))
+    except FileNotFoundError:
+        pass
+    products.extend(read_schroder_catalog(data_dir).values())
     # The discovery file is intentionally append-only from the UI's point of view,
     # but issuer/code pairs remain unique if a later lookup refreshes a record.
     unique = {}
@@ -153,7 +171,91 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
     return not failed
 
 
-def refresh_all_latest(db_path: Path, *, prune_only: bool = False) -> int:
+def save_schroder_catalog(store: FinanceStore, products: list[dict]) -> int:
+    codes = {item["productCode"] for item in products}
+    with closing(store.connect()) as db:
+        collisions = codes.intersection(
+            row[0] for row in db.execute("SELECT product_code FROM products WHERE issuer <> ?", (SchroderCollector.issuer,))
+        )
+    if collisions:
+        raise ValueError(f"施罗德产品代码与其他机构重复：{', '.join(sorted(collisions))}")
+    store.import_products(products, SchroderCollector.issuer)
+    records = [
+        (cache_key(item), SchroderCollector.issuer, item["productCode"], item["fundCode"],
+         max(item["navHistory"], key=lambda nav: nav["date"]))
+        for item in products if item["navHistory"]
+    ]
+    written = store.cache_latest_batch(records)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=store.db_path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            json.dump(products, handle, ensure_ascii=False, indent=2)
+            handle.close()
+            temporary.replace(store.db_path.parent / SCHRODER_CATALOG)
+        finally:
+            handle.close()
+            temporary.unlink(missing_ok=True)
+    return written
+
+
+def update_schroder(store: FinanceStore, *, interactive: bool = False) -> bool:
+    with closing(SchroderCollector(interactive=interactive)) as collector:
+        try:
+            products = read_schroder_catalog(store.db_path.parent)
+            if interactive or not products:
+                try:
+                    for item in collector.collect():
+                        code = item["productCode"]
+                        products[code] = {**item, **products.get(code, {})}
+                except Exception as exc:
+                    print(f"[nav-update] 施罗德目录更新未完成：{exc}", flush=True)
+            known_registrations = {item.get("registrationCode") for item in products.values() if item.get("shareCode")}
+            products = {
+                code: item for code, item in products.items()
+                if item.get("shareCode") or item.get("registrationCode") not in known_registrations
+            }
+            codes = set(SCHRODER_KNOWN_SHARES) | {item["shareCode"] for item in products.values() if item.get("shareCode")}
+            updated = 0
+            failures = []
+            history_written = 0
+            for code in sorted(codes):
+                try:
+                    disclosed = collector.share_data(code)
+                    item = products.get(code, {})
+                    holding = disclosed["holdingDays"] if disclosed["holdingDays"] is not None else item.get("holdingDays")
+                    if holding is None or holding > MAX_HOLDING_DAYS:
+                        continue
+                    merged = {**item, **{key: value for key, value in disclosed.items() if value not in (None, "")}}
+                    merged.update(id=item.get("id", f"schroder-{code}"), issuer=collector.issuer,
+                                  productCode=code, fundCode=code, shareCode=code, holdingDays=holding,
+                                  shortName=merged["name"], source="交通银行公开产品页")
+                    merged.setdefault("sourceUrl", merged["navSourceUrl"])
+                    history = {nav["date"]: nav for nav in item.get("navHistory", [])}
+                    history.update((nav["date"], nav) for nav in disclosed["navHistory"])
+                    merged["navHistory"] = list(history.values())
+                    products[code] = merged
+                    updated += 1
+                    history_written += len(disclosed["navHistory"])
+                except Exception as exc:
+                    failures.append(code)
+                    print(f"[nav-update] 施罗德份额 {code} 更新失败：{exc}", flush=True)
+            if not products:
+                raise RuntimeError("没有可导入的施罗德产品")
+            save_schroder_catalog(store, list(products.values()))
+            message = f"产品 {len(products)} 个，本次更新 {updated} 个，净值 {history_written} 条"
+            if failures:
+                message += f"，未取得 {len(failures)} 个份额"
+            status = "success" if not failures else "partial" if updated else "failed"
+            store.record_run(collector.issuer, status, message, history_written)
+            print(f"[nav-update] {collector.issuer} {message}", flush=True)
+            return status == "success"
+        except Exception as exc:
+            store.record_run(collector.issuer, "failed", str(exc))
+            print(f"[nav-update] {collector.issuer} failed: {exc}", flush=True)
+            return False
+
+
+def refresh_all_latest(db_path: Path, *, prune_only: bool = False, schroder_only: bool = False, interactive: bool = False) -> int:
     """运行一次更新。返回 0 表示成功，1 表示更新有失败，2 表示已有任务。"""
     db_path = db_path.resolve()
     lock_path = db_path.with_name(db_path.name + "-nav-update.lock")
@@ -171,8 +273,10 @@ def refresh_all_latest(db_path: Path, *, prune_only: bool = False) -> int:
             print("[nav-update] 已有净值更新正在运行，请稍后重试。", flush=True)
             return 2
 
-        catalog = read_products(db_path.parent, include_long_holding=True)
         store = FinanceStore(db_path)
+        if schroder_only and not prune_only:
+            return 0 if update_schroder(store, interactive=interactive) else 1
+        catalog = read_products(db_path.parent, include_long_holding=True)
         deleted = store.prune_long_holding_products(catalog)
         print(f"[nav-update] 已清理最短持有期超过 {MAX_HOLDING_DAYS} 天的产品：{deleted} 个", flush=True)
         if prune_only:
@@ -184,6 +288,7 @@ def refresh_all_latest(db_path: Path, *, prune_only: bool = False) -> int:
             store.import_products(products, "本地产品目录")
         print(f"[nav-update] 开始全量更新 {db_path}", flush=True)
         success = update_latest(store, products)
+        success = update_schroder(store, interactive=interactive) and success
         print("[nav-update] 更新完成" if success else "[nav-update] 部分更新失败，请查看以上日志", flush=True)
         return 0 if success else 1
 
@@ -195,9 +300,14 @@ def main() -> int:
         help="包含 products.json 和 finance.db 的目录（默认使用项目的 data 目录）",
     )
     parser.add_argument("--prune-only", action="store_true", help="只清理最短持有期超过 30 天的产品和净值")
+    parser.add_argument("--issuer", choices=["all", "schroder"], default="all", help="更新全部机构，或只更新施罗德交银理财")
+    parser.add_argument("--interactive", action="store_true", help="打开浏览器，由操作员完成施罗德披露页面的安全验证")
     args = parser.parse_args()
+    if args.interactive and (args.issuer != "schroder" or args.prune_only):
+        parser.error("--interactive 仅适用于 --issuer schroder")
     try:
-        return refresh_all_latest(args.data_dir / "finance.db", prune_only=args.prune_only)
+        return refresh_all_latest(args.data_dir / "finance.db", prune_only=args.prune_only,
+                                  schroder_only=args.issuer == "schroder", interactive=args.interactive)
     except (OSError, ValueError) as exc:
         print(f"[nav-update] 更新失败：{exc}", file=sys.stderr, flush=True)
         return 1

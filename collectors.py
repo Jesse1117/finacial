@@ -659,6 +659,206 @@ class PuYinCollector(BaseCollector):
         return [{"fundCode": fund_code, **nav} for fund_code, nav in matched.values()]
 
 
+class SchroderCollector(BaseCollector):
+    issuer = "施罗德交银理财"
+    mode = "中国理财网公开披露页面"
+    source = "https://xinxipilu.chinawealth.com.cn/prodType?jgbh=Z70070"
+    detail_url = "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail"
+    share_url = "https://mbank.95559.com.cn/mobs6/wm/WM1/NWM1001.html"
+
+    def __init__(self, *, interactive: bool = False):
+        self._resources = ExitStack()
+        self._browser = None
+        self._interactive = interactive
+
+    def close(self) -> None:
+        self._browser = None
+        self._resources.close()
+
+    def _new_page(self):
+        if self._browser is None:
+            from playwright.sync_api import sync_playwright
+
+            with ExitStack() as resources:
+                playwright = resources.enter_context(sync_playwright())
+                channel = os.getenv("FINANCE_PUYIN_BROWSER_CHANNEL") or ("msedge" if os.name == "nt" else None)
+                self._browser = playwright.chromium.launch(channel=channel, headless=not self._interactive, timeout=30_000)
+                resources.callback(self._browser.close)
+                self._resources = resources.pop_all()
+        page = self._browser.new_page()
+        page.set_default_timeout(20_000)
+        return page
+
+    def _wait_for_data(self, page, content) -> None:
+        verification = page.get_by_text("请完成安全验证", exact=True)
+        content.or_(verification).first.wait_for()
+        if verification.is_visible():
+            if not self._interactive:
+                raise RuntimeError("中国理财网要求人工安全验证，请手动运行 --issuer schroder --interactive")
+            print("请在浏览器中完成中国理财网的安全验证。", flush=True)
+            verification.wait_for(state="hidden", timeout=180_000)
+        content.first.wait_for()
+
+    @staticmethod
+    def _table_rows(table) -> list[list[str]]:
+        return table.locator("tbody tr").evaluate_all(
+            "rows => rows.map(row => Array.from(row.cells, cell => cell.innerText.trim()))"
+        )
+
+    @staticmethod
+    def _nav(day: str, unit: str, cumulative: str = "") -> dict | None:
+        day = normalize_date(day)
+        if not day or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) or not re.fullmatch(r"\d+(?:\.\d+)?", unit):
+            return None
+        row = {"date": day, "unitNav": float(unit)}
+        if re.fullmatch(r"\d+(?:\.\d+)?", cumulative):
+            row["cumulativeNav"] = float(cumulative)
+        return row
+
+    @classmethod
+    def _product(cls, row: list[str]) -> dict | None:
+        if len(row) != 11:
+            return None
+        _, name, registration, status, _, mode, risk, term, share, unit, day = row
+        if not re.fullmatch(r"Z70070\d+", registration) or status not in {"存续", "募集"} or "测试" in name:
+            return None
+        days = re.search(r"(\d+)\s*(?:个)?\s*(天|日|周|月|年)\s*(?:最短|最低)?持有", name)
+        if days:
+            holding = int(days[1]) * {"天": 1, "日": 1, "周": 7, "月": 30, "年": 365}[days[2]]
+        elif "日日开" in name or "日开" in name or term == "每日" and "现金" in name:
+            holding = 1
+        else:
+            return None
+        if holding > MAX_HOLDING_DAYS or "封闭" in mode:
+            return None
+
+        share = share if re.fullmatch(r"[A-Za-z0-9]+", share) else ""
+        code = share or registration
+        latest = cls._nav(day, unit)
+        risk_level = {"一": "R1", "二": "R2", "三": "R3", "四": "R4", "五": "R5"}.get(risk[:1], risk_code(risk))
+        return {
+            "id": f"schroder-{registration}-{code}", "name": name, "shortName": name,
+            "issuer": cls.issuer, "bank": "", "productCode": code, "fundCode": code,
+            "registrationCode": registration, "shareCode": share, "riskLevel": risk_level,
+            "holdingDays": holding, "operationMode": mode,
+            "source": "中国理财网", "sourceUrl": f"{cls.detail_url}?prodRegCode={registration}",
+            "navHistory": [latest] if latest else [],
+        }
+
+    def collect(self) -> list[dict]:
+        with ExitStack() as resources:
+            page = self._new_page()
+            resources.callback(page.close)
+            page.goto(self.source, wait_until="domcontentloaded")
+            table = page.locator(".el-table").filter(has=page.locator(".table-column-click"))
+            rows = table.locator("tbody tr")
+            self._wait_for_data(page, rows.first)
+            next_page = page.get_by_role("button", name="下一页", exact=True)
+            products = {}
+            seen_registrations = set()
+            seen = 0
+            total_text = page.locator(".el-pagination__total").inner_text()
+            total = int(re.search(r"\d+", total_text)[0])
+            while seen < total:
+                batch = self._table_rows(table)
+                numbers = [row[0] for row in batch]
+                registrations = {row[2] for row in batch}
+                if (not batch or numbers != [str(i) for i in range(seen + 1, seen + len(batch) + 1)]
+                        or registrations & seen_registrations):
+                    raise RuntimeError("施罗德目录换页后未返回新的产品数据")
+                seen_registrations.update(registrations)
+                for row in batch:
+                    product = self._product(row)
+                    if product:
+                        products[product["id"]] = product
+                seen += len(batch)
+                if seen < total:
+                    next_page.click()
+                    next_rows = rows.filter(
+                        has=page.get_by_text(str(seen + 1), exact=True),
+                        has_not=page.get_by_text(batch[0][2], exact=True),
+                    )
+                    self._wait_for_data(page, next_rows.first)
+            if seen != total or not products:
+                raise RuntimeError("施罗德产品列表未完整读取")
+            return list(products.values())
+
+    def history(self, product: dict) -> list[dict]:
+        if not product["shareCode"]:
+            return []
+        with ExitStack() as resources:
+            page = self._new_page()
+            resources.callback(page.close)
+            page.goto(f"{self.detail_url}?prodRegCode={product['registrationCode']}", wait_until="domcontentloaded")
+            nav_header = page.get_by_text(re.compile(r"^份额净值\s*\("))
+            table = page.locator(".el-table").filter(has=nav_header)
+            self._wait_for_data(page, table)
+            share_field = page.get_by_text("子份额代码：", exact=True).first.locator("..").locator(".el-select")
+            share = share_field.locator("input")
+            if share.count() and share.input_value() != product["shareCode"]:
+                share_field.click()
+                option = page.get_by_role("option", name=product["shareCode"], exact=True)
+                with page.expect_response(lambda response: response.request.resource_type in ("xhr", "fetch")):
+                    option.click()
+                from playwright.sync_api import expect
+                expect(share).to_have_value(product["shareCode"])
+            elif not share.count():
+                raise RuntimeError("施罗德详情页未显示对应份额")
+            return [nav for row in self._table_rows(table) if len(row) >= 3 and (nav := self._nav(*row[:3]))]
+
+    def share_data(self, code: str) -> dict:
+        """Read only the publicly rendered share page for this exact share code."""
+        with ExitStack() as resources:
+            page = self._new_page()
+            resources.callback(page.close)
+            url = self.share_url + "?" + urlencode({"productNo": code, "registerCode": "JS", "channelShare": "wxhy"})
+            page.goto(url, wait_until="domcontentloaded")
+            nav_tab = page.get_by_text("历史净值", exact=True)
+            unavailable = page.get_by_text("产品太火爆了", exact=True)
+            nav_tab.or_(unavailable).first.wait_for()
+            if unavailable.is_visible():
+                raise ValueError(f"交行分享页暂未提供施罗德份额 {code}")
+            lines = [line.strip() for line in page.locator("body").inner_text().splitlines() if line.strip()]
+            label = next((line for line in lines if line.endswith(f"({code})")), "")
+            issuer_label = "施罗德交银理财有限公司"
+            if not label or issuer_label not in lines:
+                raise ValueError(f"交行分享页未确认施罗德份额 {code}")
+            name = lines[lines.index(label) + 1] if lines.index(label) + 1 < len(lines) else label
+            if not name.startswith("施罗德"):
+                name = label.removesuffix(f"({code})").strip()
+            term = lines[lines.index("投资期限") - 1] if "投资期限" in lines and lines.index("投资期限") > 0 else ""
+            match = re.fullmatch(r"最低持有\s*(\d+)天", term)
+            holding = int(match[1]) if match else (1 if term == "每日开放" and "日日开" in name else None)
+            summary = lines[:lines.index("投资期限")] if "投资期限" in lines else []
+            risk = re.search(r"^([1-5])R[（(]", "\n".join(summary), re.MULTILINE)
+            inception = None
+            published = None
+            if "成立以来" in lines and lines.index("成立以来") + 3 < len(lines):
+                start = lines.index("成立以来")
+                period = re.fullmatch(r"(\d{4}/\d{2}/\d{2})-(\d{4}/\d{2}/\d{2})", lines[start + 1])
+                annual = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)%", lines[start + 3])
+                if period:
+                    inception = normalize_date(period[1])
+                    if annual:
+                        published = {"date": normalize_date(period[2]), "value": float(annual[1]) / 100}
+            nav_tab.click()
+            table = page.locator(".c-table:visible").filter(has=page.get_by_text("累计净值", exact=True))
+            rows = table.locator(".table-tr")
+            rows.first.wait_for()
+            history = []
+            for row in rows.all():
+                cells = row.locator(".table-td").all_inner_texts()
+                if len(cells) >= 3 and (nav := self._nav(*(cell.strip() for cell in cells[:3]))):
+                    history.append(nav)
+            if not history:
+                raise ValueError(f"交行分享页未披露份额 {code} 的净值")
+            return {
+                "name": name, "holdingDays": holding, "riskLevel": f"R{risk[1]}" if risk else "",
+                "inceptionDate": inception, "publishedInceptionReturn": published,
+                "bank": "交通银行", "navSourceUrl": url, "navHistory": history,
+            }
+
+
 class NingBoCollector(BaseCollector):
     issuer = "宁波银行"
     mode = "官网产品目录 + 公开额度接口"

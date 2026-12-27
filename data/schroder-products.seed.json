@@ -1,0 +1,2139 @@
+[
+  {
+    "id": "schroder-Z7007022000049-182281007",
+    "name": "施罗德交银理财得润固收添益30天持有期理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182281007",
+    "fundCode": "182281007",
+    "registrationCode": "Z7007022000049",
+    "shareCode": "182281007",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007022000049",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0735
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007023000035-182381002A",
+    "name": "施罗德交银理财得润固收金选21天持有期理财产品",
+    "shortName": "施罗德交银理财得润固收金选21天持有期理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182381002A",
+    "fundCode": "182381002A",
+    "registrationCode": "Z7007023000035",
+    "shareCode": "182381002A",
+    "riskLevel": "R2",
+    "holdingDays": 21,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007023000035",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0744
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007024000106-182481002A",
+    "name": "施罗德交银理财得润固收添益日日开理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182481002A",
+    "fundCode": "182481002A",
+    "registrationCode": "Z7007024000106",
+    "shareCode": "182481002A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007024000106",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0477
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007024000185-182481003A",
+    "name": "施罗德交银理财得润安欣30天持有期理财产品",
+    "shortName": "施罗德交银理财得润安欣30天持有期理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182481003A",
+    "fundCode": "182481003A",
+    "registrationCode": "Z7007024000185",
+    "shareCode": "182481003A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007024000185",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0432
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007024000248-182481005A",
+    "name": "施罗德交银理财得润固收添益日日开2号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182481005A",
+    "fundCode": "182481005A",
+    "registrationCode": "Z7007024000248",
+    "shareCode": "182481005A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007024000248",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0447
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007024000244-182481006A",
+    "name": "施罗德交银理财得润安盈美元日日开理财产品",
+    "shortName": "施罗德交银理财得润安盈美元日日开理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182481006A",
+    "fundCode": "182481006A",
+    "registrationCode": "Z7007024000244",
+    "shareCode": "182481006A",
+    "riskLevel": "R1",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "currency": "美元",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007024000244",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0824
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007024000289-182581001A",
+    "name": "施罗德交银理财得润固收添益7天持有期理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581001A",
+    "fundCode": "182581001A",
+    "registrationCode": "Z7007024000289",
+    "shareCode": "182581001A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007024000289",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0314
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000011-182581002A",
+    "name": "施罗德交银理财得润固收添益14天持有期理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581002A",
+    "fundCode": "182581002A",
+    "registrationCode": "Z7007025000011",
+    "shareCode": "182581002A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000011",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0431
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000070-182581005A",
+    "name": "施罗德交银理财得润固收添益7天持有期2号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581005A",
+    "fundCode": "182581005A",
+    "registrationCode": "Z7007025000070",
+    "shareCode": "182581005A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000070",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0321
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000071-182581006A",
+    "name": "施罗德交银理财得润固收添益7天持有期3号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期3号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581006A",
+    "fundCode": "182581006A",
+    "registrationCode": "Z7007025000071",
+    "shareCode": "182581006A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000071",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.038
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000066-182581007A",
+    "name": "施罗德交银理财得润固收添益30天持有期2号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581007A",
+    "fundCode": "182581007A",
+    "registrationCode": "Z7007025000066",
+    "shareCode": "182581007A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000066",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0288
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000069-182581008A",
+    "name": "施罗德交银理财得润固收添益30天持有期3号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期3号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581008A",
+    "fundCode": "182581008A",
+    "registrationCode": "Z7007025000069",
+    "shareCode": "182581008A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000069",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0331
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000120-182581013A",
+    "name": "施罗德交银理财得润固收添益日日开3号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开3号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581013A",
+    "fundCode": "182581013A",
+    "registrationCode": "Z7007025000120",
+    "shareCode": "182581013A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000120",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0303
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000115-182581014A",
+    "name": "施罗德交银理财得润固收添益14天持有期2号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581014A",
+    "fundCode": "182581014A",
+    "registrationCode": "Z7007025000115",
+    "shareCode": "182581014A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000115",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0362
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000117-182581018A",
+    "name": "施罗德交银理财得润固收添益日日开4号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开4号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581018A",
+    "fundCode": "182581018A",
+    "registrationCode": "Z7007025000117",
+    "shareCode": "182581018A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000117",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0341
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000113-182581019A",
+    "name": "施罗德交银理财得润固收添益14天持有期3号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期3号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581019A",
+    "fundCode": "182581019A",
+    "registrationCode": "Z7007025000113",
+    "shareCode": "182581019A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000113",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0327
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000150-182581027A",
+    "name": "施罗德交银理财得源指玥30天持有期2号理财产品",
+    "shortName": "施罗德交银理财得源指玥30天持有期2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581027A",
+    "fundCode": "182581027A",
+    "registrationCode": "Z7007025000150",
+    "shareCode": "182581027A",
+    "riskLevel": "R3",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000150",
+    "navHistory": [
+      {
+        "date": "2026-12-23",
+        "unitNav": 0.9983
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000219-182581029A",
+    "name": "施罗德交银理财得润固收添益7天持有期4号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期4号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581029A",
+    "fundCode": "182581029A",
+    "registrationCode": "Z7007025000219",
+    "shareCode": "182581029A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000219",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0248
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000221-182581030A",
+    "name": "施罗德交银理财得润固收添益30天持有期4号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期4号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581030A",
+    "fundCode": "182581030A",
+    "registrationCode": "Z7007025000221",
+    "shareCode": "182581030A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000221",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.023
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000213-182581031A",
+    "name": "施罗德交银理财得润固收添益30天持有期5号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期5号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581031A",
+    "fundCode": "182581031A",
+    "registrationCode": "Z7007025000213",
+    "shareCode": "182581031A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000213",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.036
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000217-182581034A",
+    "name": "施罗德交银理财得润固收添益日日开5号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开5号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581034A",
+    "fundCode": "182581034A",
+    "registrationCode": "Z7007025000217",
+    "shareCode": "182581034A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000217",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0264
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000209-182581035A",
+    "name": "施罗德交银理财得润固收添益7天持有期5号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期5号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581035A",
+    "fundCode": "182581035A",
+    "registrationCode": "Z7007025000209",
+    "shareCode": "182581035A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000209",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0241
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000220-182581036A",
+    "name": "施罗德交银理财得润固收添益14天持有期4号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期4号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581036A",
+    "fundCode": "182581036A",
+    "registrationCode": "Z7007025000220",
+    "shareCode": "182581036A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000220",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0232
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000211-182581037A",
+    "name": "施罗德交银理财得润固收添益30天持有期6号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期6号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581037A",
+    "fundCode": "182581037A",
+    "registrationCode": "Z7007025000211",
+    "shareCode": "182581037A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000211",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0259
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000207-182581038A",
+    "name": "施罗德交银理财得润固收添益日日开6号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开6号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581038A",
+    "fundCode": "182581038A",
+    "registrationCode": "Z7007025000207",
+    "shareCode": "182581038A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000207",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0236
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000215-182581039A",
+    "name": "施罗德交银理财得润固收添益30天持有期7号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期7号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581039A",
+    "fundCode": "182581039A",
+    "registrationCode": "Z7007025000215",
+    "shareCode": "182581039A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000215",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0263
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000212-182581046A",
+    "name": "施罗德交银理财得润固收添益14天持有期5号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期5号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581046A",
+    "fundCode": "182581046A",
+    "registrationCode": "Z7007025000212",
+    "shareCode": "182581046A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000212",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0194
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000208-182581047A",
+    "name": "施罗德交银理财得润固收添益7天持有期6号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期6号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581047A",
+    "fundCode": "182581047A",
+    "registrationCode": "Z7007025000208",
+    "shareCode": "182581047A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000208",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0217
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000218-182581048A",
+    "name": "施罗德交银理财得润固收添益日日开7号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开7号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581048A",
+    "fundCode": "182581048A",
+    "registrationCode": "Z7007025000218",
+    "shareCode": "182581048A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000218",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0205
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000225-182581802A",
+    "name": "施罗德交银理财得润瑞盈美元固收30天持有期1号理财产品",
+    "shortName": "施罗德交银理财得润瑞盈美元固收30天持有期1号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182581802A",
+    "fundCode": "182581802A",
+    "registrationCode": "Z7007025000225",
+    "shareCode": "182581802A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "currency": "美元",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000225",
+    "navHistory": [
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0321
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000335-182681001A",
+    "name": "施罗德交银理财得源全球多资产稳健日日开1号理财产品",
+    "shortName": "施罗德交银理财得源全球多资产稳健日日开1号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681001A",
+    "fundCode": "182681001A",
+    "registrationCode": "Z7007025000335",
+    "shareCode": "182681001A",
+    "riskLevel": "R3",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000335",
+    "navHistory": [
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0226
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000332-182681002A",
+    "name": "施罗德交银理财得源全球多资产稳健7天持有期1号理财产品",
+    "shortName": "施罗德交银理财得源全球多资产稳健7天持有期1号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681002A",
+    "fundCode": "182681002A",
+    "registrationCode": "Z7007025000332",
+    "shareCode": "182681002A",
+    "riskLevel": "R3",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000332",
+    "navHistory": [
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0271
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000333-182681003A",
+    "name": "施罗德交银理财得源全球多资产稳健14天持有期1号理财产品",
+    "shortName": "施罗德交银理财得源全球多资产稳健14天持有期1号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681003A",
+    "fundCode": "182681003A",
+    "registrationCode": "Z7007025000333",
+    "shareCode": "182681003A",
+    "riskLevel": "R3",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000333",
+    "navHistory": [
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0247
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000334-182681004A",
+    "name": "施罗德交银理财得源全球多资产稳健30天持有期1号理财产品",
+    "shortName": "施罗德交银理财得源全球多资产稳健30天持有期1号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681004A",
+    "fundCode": "182681004A",
+    "registrationCode": "Z7007025000334",
+    "shareCode": "182681004A",
+    "riskLevel": "R3",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000334",
+    "navHistory": [
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0192
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000210-182681005A",
+    "name": "施罗德交银理财得润固收添益14天持有期6号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期6号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681005A",
+    "fundCode": "182681005A",
+    "registrationCode": "Z7007025000210",
+    "shareCode": "182681005A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000210",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0205
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000224-182681006A",
+    "name": "施罗德交银理财得润固收添益14天持有期7号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期7号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681006A",
+    "fundCode": "182681006A",
+    "registrationCode": "Z7007025000224",
+    "shareCode": "182681006A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000224",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0193
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000223-182681007A",
+    "name": "施罗德交银理财得润固收添益7天持有期7号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期7号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681007A",
+    "fundCode": "182681007A",
+    "registrationCode": "Z7007025000223",
+    "shareCode": "182681007A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000223",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0194
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007025000216-182681008A",
+    "name": "施罗德交银理财得润固收添益日日开8号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开8号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681008A",
+    "fundCode": "182681008A",
+    "registrationCode": "Z7007025000216",
+    "shareCode": "182681008A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007025000216",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0196
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000045-182681012A",
+    "name": "施罗德交银理财得润固收添益30天持有期8号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期8号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681012A",
+    "fundCode": "182681012A",
+    "registrationCode": "Z7007026000045",
+    "shareCode": "182681012A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000045",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0184
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000042-182681013A",
+    "name": "施罗德交银理财得润固收添益30天持有期9号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期9号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681013A",
+    "fundCode": "182681013A",
+    "registrationCode": "Z7007026000042",
+    "shareCode": "182681013A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000042",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0163
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000065-182681014A",
+    "name": "施罗德交银理财得润固收添益日日开9号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开9号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681014A",
+    "fundCode": "182681014A",
+    "registrationCode": "Z7007026000065",
+    "shareCode": "182681014A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000065",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0183
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000052-182681015A",
+    "name": "施罗德交银理财得润固收添益日日开10号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开10号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681015A",
+    "fundCode": "182681015A",
+    "registrationCode": "Z7007026000052",
+    "shareCode": "182681015A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000052",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0131
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000066-182681016A",
+    "name": "施罗德交银理财得润固收添益日日开11号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开11号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681016A",
+    "fundCode": "182681016A",
+    "registrationCode": "Z7007026000066",
+    "shareCode": "182681016A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000066",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0119
+      }
+    ]
+  },
+  {
+    "id": "schroder-182681017A",
+    "name": "施罗德交银得润固收添益日日开12号A",
+    "shortName": "施罗德交银得润固收添益日日开12号A",
+    "issuer": "施罗德交银理财",
+    "bank": "交通银行",
+    "productCode": "182681017A",
+    "fundCode": "182681017A",
+    "registrationCode": "Z7007026000063",
+    "shareCode": "182681017A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "inceptionDate": "2026-04-09",
+    "publishedInceptionReturn": {
+      "date": "2026-12-24",
+      "value": 0.024700000000000003
+    },
+    "source": "交通银行公开产品页",
+    "sourceUrl": "https://mbank.95559.com.cn/mobs6/wm/WM1/NWM1001.html?productNo=182681017A&registerCode=JS&channelShare=wxhy",
+    "navSourceUrl": "https://mbank.95559.com.cn/mobs6/wm/WM1/NWM1001.html?productNo=182681017A&registerCode=JS&channelShare=wxhy",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0175,
+        "cumulativeNav": 1.0175
+      },
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0174,
+        "cumulativeNav": 1.0174
+      },
+      {
+        "date": "2026-12-22",
+        "unitNav": 1.0174,
+        "cumulativeNav": 1.0174
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000060-182681018A",
+    "name": "施罗德交银理财得润固收添益7天持有期8号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期8号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681018A",
+    "fundCode": "182681018A",
+    "registrationCode": "Z7007026000060",
+    "shareCode": "182681018A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000060",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0185
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000069-182681019A",
+    "name": "施罗德交银理财得润固收添益7天持有期9号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期9号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681019A",
+    "fundCode": "182681019A",
+    "registrationCode": "Z7007026000069",
+    "shareCode": "182681019A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000069",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0136
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000055-182681020A",
+    "name": "施罗德交银理财得润固收添益7天持有期10号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期10号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681020A",
+    "fundCode": "182681020A",
+    "registrationCode": "Z7007026000055",
+    "shareCode": "182681020A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000055",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0179
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000070-182681021A",
+    "name": "施罗德交银理财得润固收添益7天持有期11号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期11号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681021A",
+    "fundCode": "182681021A",
+    "registrationCode": "Z7007026000070",
+    "shareCode": "182681021A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000070",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.018
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000044-182681022A",
+    "name": "施罗德交银理财得润固收添益30天持有期10号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期10号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681022A",
+    "fundCode": "182681022A",
+    "registrationCode": "Z7007026000044",
+    "shareCode": "182681022A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000044",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0161
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000041-182681023A",
+    "name": "施罗德交银理财得润固收添益30天持有期11号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期11号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681023A",
+    "fundCode": "182681023A",
+    "registrationCode": "Z7007026000041",
+    "shareCode": "182681023A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000041",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0177
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000098-182681028A",
+    "name": "施罗德交银理财得源安嘉30天持有期1号理财产品",
+    "shortName": "施罗德交银理财得源安嘉30天持有期1号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681028A",
+    "fundCode": "182681028A",
+    "registrationCode": "Z7007026000098",
+    "shareCode": "182681028A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000098",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0038
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000094-182681031A",
+    "name": "施罗德交银理财得润固收添益7天持有期12号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期12号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681031A",
+    "fundCode": "182681031A",
+    "registrationCode": "Z7007026000094",
+    "shareCode": "182681031A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000094",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0088
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000093-182681032A",
+    "name": "施罗德交银理财得润固收添益14天持有期8号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期8号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681032A",
+    "fundCode": "182681032A",
+    "registrationCode": "Z7007026000093",
+    "shareCode": "182681032A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000093",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0114
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000090-182681033A",
+    "name": "施罗德交银理财得润固收添益14天持有期9号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期9号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681033A",
+    "fundCode": "182681033A",
+    "registrationCode": "Z7007026000090",
+    "shareCode": "182681033A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000090",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0151
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000082-182681034A",
+    "name": "施罗德交银理财得润固收添益7天持有期13号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期13号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681034A",
+    "fundCode": "182681034A",
+    "registrationCode": "Z7007026000082",
+    "shareCode": "182681034A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000082",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0149
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000086-182681035A",
+    "name": "施罗德交银理财得润固收添益30天持有期12号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期12号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681035A",
+    "fundCode": "182681035A",
+    "registrationCode": "Z7007026000086",
+    "shareCode": "182681035A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000086",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.008
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000081-182681036A",
+    "name": "施罗德交银理财得润固收添益日日开13号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开13号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681036A",
+    "fundCode": "182681036A",
+    "registrationCode": "Z7007026000081",
+    "shareCode": "182681036A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000081",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0149
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000078-182681037A",
+    "name": "施罗德交银理财得润固收添益30天持有期13号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期13号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681037A",
+    "fundCode": "182681037A",
+    "registrationCode": "Z7007026000078",
+    "shareCode": "182681037A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000078",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0151
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000080-182681039A",
+    "name": "施罗德交银理财得润固收添益30天持有期14号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期14号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681039A",
+    "fundCode": "182681039A",
+    "registrationCode": "Z7007026000080",
+    "shareCode": "182681039A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000080",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0116
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000077-182681040A",
+    "name": "施罗德交银理财得润固收添益30天持有期15号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期15号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681040A",
+    "fundCode": "182681040A",
+    "registrationCode": "Z7007026000077",
+    "shareCode": "182681040A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000077",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0085
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000088-182681041A",
+    "name": "施罗德交银理财得润固收添益7天持有期14号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期14号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681041A",
+    "fundCode": "182681041A",
+    "registrationCode": "Z7007026000088",
+    "shareCode": "182681041A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000088",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0083
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000092-182681042A",
+    "name": "施罗德交银理财得润固收添益7天持有期15号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期15号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681042A",
+    "fundCode": "182681042A",
+    "registrationCode": "Z7007026000092",
+    "shareCode": "182681042A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000092",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0091
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000084-182681043A",
+    "name": "施罗德交银理财得润固收添益14天持有期10号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期10号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681043A",
+    "fundCode": "182681043A",
+    "registrationCode": "Z7007026000084",
+    "shareCode": "182681043A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000084",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0138
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000085-182681044A",
+    "name": "施罗德交银理财得润固收添益14天持有期11号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期11号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681044A",
+    "fundCode": "182681044A",
+    "registrationCode": "Z7007026000085",
+    "shareCode": "182681044A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000085",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0092
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000079-182681045A",
+    "name": "施罗德交银理财得润固收添益日日开14号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开14号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681045A",
+    "fundCode": "182681045A",
+    "registrationCode": "Z7007026000079",
+    "shareCode": "182681045A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000079",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.01
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000087-182681046A",
+    "name": "施罗德交银理财得润固收添益日日开15号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开15号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681046A",
+    "fundCode": "182681046A",
+    "registrationCode": "Z7007026000087",
+    "shareCode": "182681046A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000087",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0078
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000188-182681050A",
+    "name": "施罗德交银理财得润固收添益14天持有期12号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期12号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681050A",
+    "fundCode": "182681050A",
+    "registrationCode": "Z7007026000188",
+    "shareCode": "182681050A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000188",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0134
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000219-182681051A",
+    "name": "施罗德交银理财得润固收添益14天持有期13号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期13号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681051A",
+    "fundCode": "182681051A",
+    "registrationCode": "Z7007026000219",
+    "shareCode": "182681051A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000219",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0078
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000216-182681052A",
+    "name": "施罗德交银理财得润固收添益30天持有期17号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期17号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681052A",
+    "fundCode": "182681052A",
+    "registrationCode": "Z7007026000216",
+    "shareCode": "182681052A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000216",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0071
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000204-182681053A",
+    "name": "施罗德交银理财得润固收添益30天持有期18号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期18号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681053A",
+    "fundCode": "182681053A",
+    "registrationCode": "Z7007026000204",
+    "shareCode": "182681053A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000204",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0066
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000214-182681060A",
+    "name": "施罗德交银理财得润固收添益7天持有期16号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期16号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681060A",
+    "fundCode": "182681060A",
+    "registrationCode": "Z7007026000214",
+    "shareCode": "182681060A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000214",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0047
+      }
+    ]
+  },
+  {
+    "id": "schroder-182681061A",
+    "name": "施罗德交银得润固收添益7天持有17号A",
+    "shortName": "施罗德交银得润固收添益7天持有17号A",
+    "issuer": "施罗德交银理财",
+    "bank": "交通银行",
+    "productCode": "182681061A",
+    "fundCode": "182681061A",
+    "registrationCode": "Z7007026000196",
+    "shareCode": "182681061A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "inceptionDate": "2026-08-20",
+    "publishedInceptionReturn": {
+      "date": "2026-12-24",
+      "value": 0.0327
+    },
+    "source": "交通银行公开产品页",
+    "sourceUrl": "https://mbank.95559.com.cn/mobs6/wm/WM1/NWM1001.html?productNo=182681061A&registerCode=JS&channelShare=wxhy",
+    "navSourceUrl": "https://mbank.95559.com.cn/mobs6/wm/WM1/NWM1001.html?productNo=182681061A&registerCode=JS&channelShare=wxhy",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0113,
+        "cumulativeNav": 1.0113
+      },
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0113,
+        "cumulativeNav": 1.0113
+      },
+      {
+        "date": "2026-12-22",
+        "unitNav": 1.0113,
+        "cumulativeNav": 1.0113
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000210-182681062A",
+    "name": "施罗德交银理财得润固收添益日日开18号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开18号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681062A",
+    "fundCode": "182681062A",
+    "registrationCode": "Z7007026000210",
+    "shareCode": "182681062A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000210",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0044
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000198-182681063A",
+    "name": "施罗德交银理财得润固收添益日日开19号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开19号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681063A",
+    "fundCode": "182681063A",
+    "registrationCode": "Z7007026000198",
+    "shareCode": "182681063A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000198",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0042
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000191-182681064A",
+    "name": "施罗德交银理财得润固收添益14天持有期14号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期14号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681064A",
+    "fundCode": "182681064A",
+    "registrationCode": "Z7007026000191",
+    "shareCode": "182681064A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000191",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0038
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000203-182681065A",
+    "name": "施罗德交银理财得润固收添益14天持有期15号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期15号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681065A",
+    "fundCode": "182681065A",
+    "registrationCode": "Z7007026000203",
+    "shareCode": "182681065A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000203",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0041
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000124-182681067A",
+    "name": "施罗德交银理财得源安嘉30天持有期2号理财产品",
+    "shortName": "施罗德交银理财得源安嘉30天持有期2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681067A",
+    "fundCode": "182681067A",
+    "registrationCode": "Z7007026000124",
+    "shareCode": "182681067A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000124",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 0.9934
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000195-182681068A",
+    "name": "施罗德交银理财得润固收添益7天持有期19号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期19号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681068A",
+    "fundCode": "182681068A",
+    "registrationCode": "Z7007026000195",
+    "shareCode": "182681068A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000195",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0027
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000215-182681069A",
+    "name": "施罗德交银理财得润固收添益日日开20号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开20号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681069A",
+    "fundCode": "182681069A",
+    "registrationCode": "Z7007026000215",
+    "shareCode": "182681069A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000215",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0023
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000200-182681070A",
+    "name": "施罗德交银理财得润固收添益日日开21号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开21号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681070A",
+    "fundCode": "182681070A",
+    "registrationCode": "Z7007026000200",
+    "shareCode": "182681070A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000200",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0024
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000202-182681071A",
+    "name": "施罗德交银理财得润固收添益14天持有期16号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期16号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681071A",
+    "fundCode": "182681071A",
+    "registrationCode": "Z7007026000202",
+    "shareCode": "182681071A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000202",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0016
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000199-182681072A",
+    "name": "施罗德交银理财得润固收添益7天持有期18号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期18号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681072A",
+    "fundCode": "182681072A",
+    "registrationCode": "Z7007026000199",
+    "shareCode": "182681072A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000199",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0019
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000209-182681073A",
+    "name": "施罗德交银理财得润固收添益7天持有期20号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期20号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681073A",
+    "fundCode": "182681073A",
+    "registrationCode": "Z7007026000209",
+    "shareCode": "182681073A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000209",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0019
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000213-182681074A",
+    "name": "施罗德交银理财得润固收添益30天持有期19号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期19号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681074A",
+    "fundCode": "182681074A",
+    "registrationCode": "Z7007026000213",
+    "shareCode": "182681074A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000213",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0014
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000279-182681075A",
+    "name": "施罗德交银理财得润固收添益14天持有期17号理财产品",
+    "shortName": "施罗德交银理财得润固收添益14天持有期17号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681075A",
+    "fundCode": "182681075A",
+    "registrationCode": "Z7007026000279",
+    "shareCode": "182681075A",
+    "riskLevel": "R2",
+    "holdingDays": 14,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000279",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.001
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000401-182681076A",
+    "name": "施罗德交银理财得源全球多资产稳健30天持有期2号理财产品",
+    "shortName": "施罗德交银理财得源全球多资产稳健30天持有期2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681076A",
+    "fundCode": "182681076A",
+    "registrationCode": "Z7007026000401",
+    "shareCode": "182681076A",
+    "riskLevel": "R3",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000401",
+    "navHistory": [
+      {
+        "date": "2026-12-23",
+        "unitNav": 1.0055
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000277-182681078A",
+    "name": "施罗德交银理财得润固收添益30天持有期22号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期22号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681078A",
+    "fundCode": "182681078A",
+    "registrationCode": "Z7007026000277",
+    "shareCode": "182681078A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000277",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0011
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000269-182681079A",
+    "name": "施罗德交银理财得润固收添益30天持有期23号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期23号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681079A",
+    "fundCode": "182681079A",
+    "registrationCode": "Z7007026000269",
+    "shareCode": "182681079A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000269",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0003
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000275-182681080A",
+    "name": "施罗德交银理财得润固收添益30天持有期24号理财产品",
+    "shortName": "施罗德交银理财得润固收添益30天持有期24号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681080A",
+    "fundCode": "182681080A",
+    "registrationCode": "Z7007026000275",
+    "shareCode": "182681080A",
+    "riskLevel": "R2",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000275",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0002
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000282-182681081A",
+    "name": "施罗德交银理财得润固收添益日日开22号理财产品",
+    "shortName": "施罗德交银理财得润固收添益日日开22号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681081A",
+    "fundCode": "182681081A",
+    "registrationCode": "Z7007026000282",
+    "shareCode": "182681081A",
+    "riskLevel": "R2",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000282",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 0.9999
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000270-182681082A",
+    "name": "施罗德交银理财得润固收添益7天持有期21号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期21号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681082A",
+    "fundCode": "182681082A",
+    "registrationCode": "Z7007026000270",
+    "shareCode": "182681082A",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000270",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000270-182681082B",
+    "name": "施罗德交银理财得润固收添益7天持有期21号理财产品",
+    "shortName": "施罗德交银理财得润固收添益7天持有期21号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681082B",
+    "fundCode": "182681082B",
+    "registrationCode": "Z7007026000270",
+    "shareCode": "182681082B",
+    "riskLevel": "R2",
+    "holdingDays": 7,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000270",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0,
+        "cumulativeNav": 1.0
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000452-182681083A",
+    "name": "施罗德交银理财得源全球多资产稳健30天持有期3号理财产品",
+    "shortName": "施罗德交银理财得源全球多资产稳健30天持有期3号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681083A",
+    "fundCode": "182681083A",
+    "registrationCode": "Z7007026000452",
+    "shareCode": "182681083A",
+    "riskLevel": "R3",
+    "holdingDays": 30,
+    "operationMode": "开放式净值型",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000452",
+    "navHistory": []
+  },
+  {
+    "id": "schroder-Z7007026000121-182681801A",
+    "name": "施罗德交银理财得润安盈美元日日开1号理财产品",
+    "shortName": "施罗德交银理财得润安盈美元日日开1号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681801A",
+    "fundCode": "182681801A",
+    "registrationCode": "Z7007026000121",
+    "shareCode": "182681801A",
+    "riskLevel": "R1",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "currency": "美元",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000121",
+    "navHistory": [
+      {
+        "date": "2026-12-24",
+        "unitNav": 1.0136
+      }
+    ]
+  },
+  {
+    "id": "schroder-Z7007026000386-182681802A",
+    "name": "施罗德交银理财得润安盈美元日日开2号理财产品",
+    "shortName": "施罗德交银理财得润安盈美元日日开2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681802A",
+    "fundCode": "182681802A",
+    "registrationCode": "Z7007026000386",
+    "shareCode": "182681802A",
+    "riskLevel": "R1",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "currency": "美元",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000386",
+    "navHistory": []
+  },
+  {
+    "id": "schroder-Z7007026000386-182681802B",
+    "name": "施罗德交银理财得润安盈美元日日开2号理财产品",
+    "shortName": "施罗德交银理财得润安盈美元日日开2号理财产品",
+    "issuer": "施罗德交银理财",
+    "bank": "",
+    "productCode": "182681802B",
+    "fundCode": "182681802B",
+    "registrationCode": "Z7007026000386",
+    "shareCode": "182681802B",
+    "riskLevel": "R1",
+    "holdingDays": 1,
+    "operationMode": "开放式净值型",
+    "currency": "美元",
+    "source": "中国理财网",
+    "sourceUrl": "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail?prodRegCode=Z7007026000386",
+    "navHistory": []
+  }
+]

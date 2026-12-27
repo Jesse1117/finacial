@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 from auth import AuthStore, RegistrationUnavailable, SessionStore
 from collectors import NingBoCollector
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_nav_date
-from update_nav import cache_key, read_products as read_nav_products, refresh_all_latest
+from update_nav import SCHRODER_CATALOG, SCHRODER_SEED_CATALOG, cache_key, read_products as read_nav_products, refresh_all_latest
 
 
 RESOURCE_DIR = Path(__file__).resolve().parent
@@ -227,13 +227,20 @@ def add_since_inception_returns(items: list[dict]) -> list[dict]:
                         value = annualized
                 except OverflowError:
                     pass
+        published = item.get("publishedInceptionReturn")
+        if isinstance(published, dict) and published.get("date") == item.get("latestNavDate"):
+            reported = published.get("value")
+            if isinstance(reported, (int, float)) and math.isfinite(reported):
+                value = reported
         result.append({**item, "annualizedSinceInception": value})
     return result
 
 
 def product_data_revision() -> tuple:
     revisions = []
-    for path in (DATA_FILE, DISCOVERED_PRODUCTS_FILE, DB_FILE, DB_FILE.with_name(DB_FILE.name + "-wal")):
+    paths = (DATA_FILE, DISCOVERED_PRODUCTS_FILE, DB_FILE.parent / SCHRODER_SEED_CATALOG,
+             DB_FILE.parent / SCHRODER_CATALOG, DB_FILE, DB_FILE.with_name(DB_FILE.name + "-wal"))
+    for path in paths:
         try:
             stat = path.stat()
             revisions.append((stat.st_ino, stat.st_mtime_ns, stat.st_size))
@@ -280,7 +287,7 @@ def fuzzy_contains(text: str, query: str) -> bool:
 def matches_keyword(product: dict, terms: list[str]) -> bool:
     fields = [
         normalize_search(str(product.get(field) or ""))
-        for field in ("name", "shortName", "issuer", "productCode", "fundCode", "bank", "managerName")
+        for field in ("name", "shortName", "issuer", "productCode", "fundCode", "registrationCode", "bank", "managerName")
     ]
     return all(any(fuzzy_contains(field, term) for field in fields) for term in terms)
 

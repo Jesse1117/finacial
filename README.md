@@ -65,12 +65,12 @@ python auth.py add admin
 
 ## 当前能力
 
-- 交银理财、中银理财、浦银理财产品列表
+- 交银理财、中银理财、浦银理财、施罗德交银理财产品列表
 - 按发行机构、风险等级、最短持有期、最新净值日期和关键词筛选
 - 关键词支持产品名、代码和机构名的字符顺序模糊匹配。输入 `周周鑫8` 可以匹配“周周鑫稳健款最短持有期（交享版）8号A”；输入多个词时用空格分隔，所有词都匹配的产品才会显示
 - 产品列表分页显示，每页 50 条，筛选后自动回到第 1 页
 - 列表和详情默认只读取本地 SQLite 数据库，不会因为翻页或刷新反复访问官网
-- 服务运行期间每天按服务器本机时间 00:00 直接调用采集器，更新三家机构的最新净值并按批次补拉历史。可通过 `FINANCE_SYNC_TIME` 调整时间
+- 服务运行期间每天按服务器本机时间 00:00 直接调用采集器，更新已接入机构的最新净值并按批次补拉历史。可通过 `FINANCE_SYNC_TIME` 调整时间
 - 可在项目根目录运行 `python update_nav.py` 手动执行一次与零点定时任务相同的全量净值更新。非默认数据目录可用 `python update_nav.py --data-dir /path/to/data` 指定；任务重叠时第二次运行会提示已有任务正在运行
 - 采集和导入保留最短持有期为 30 天及以下的产品。更新前会清理超过 30 天的产品和净值，也可运行 `python update_nav.py --prune-only` 单独清理数据库
 - 浦银官网目录同步只保留在售公募产品；停售产品和私募产品不会写入本地产品库。历史净值由服务端定时按单产品补拉
@@ -84,7 +84,7 @@ python auth.py add admin
 
 交银、中银和浦银的公开入口已经接入采集器。浦银官网原始接口返回的是产品母子记录，采集器按官网页面规则合并母子产品，并过滤停售和私募产品。浦银采集器按产品代码分批请求最新和历史净值。
 
-浦银采集通过无头 Chromium 访问官网。Linux 部署时，使用服务使用的 Python 安装 Playwright，并以服务运行账号安装浏览器：
+浦银和施罗德采集通过无头 Chromium 访问公开页面。Linux 部署时，使用服务使用的 Python 安装 Playwright，并以服务运行账号安装浏览器：
 
 ```bash
 python3 -m pip install -r requirements-puyin.txt
@@ -92,6 +92,16 @@ python3 -m playwright install --with-deps chromium
 ```
 
 Windows 默认使用已安装的 Microsoft Edge，也可将环境变量 `FINANCE_PUYIN_BROWSER_CHANNEL` 设置为 `chrome` 来使用已安装的 Google Chrome。定时任务和 `update_nav.py` 都使用同一配置。
+
+施罗德产品目录来自中国理财网。仓库中的 `data/schroder-products.seed.json` 包含 94 个产品的 96 个份额及已核实的公开净值快照。最短持有期均为 30 天及以下。服务器从交通银行公开产品页更新已知份额的净值和成立以来年化，交行页面没有返回数据时保留已有净值。
+
+ECS 拉取代码并安装 Playwright 后，在项目目录运行：
+
+```bash
+python3 update_nav.py --issuer schroder
+```
+
+脚本自动读取随代码发布的份额清单，更新 `data/finance.db` 并将更新后的配置保存到 `data/schroder-products.json`。同一份额优先使用本地更新后的配置。使用 `--data-dir` 指定其他目录时，将初始清单放在对应目录。可在有图形界面的电脑运行 `python update_nav.py --issuer schroder --interactive`，按中国理财网的提示完成验证并扩充份额清单。
 
 ```powershell
 python sync.py --live --issuer puyin
