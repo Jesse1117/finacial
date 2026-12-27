@@ -808,15 +808,36 @@ class SchroderCollector(BaseCollector):
 
     def share_data(self, code: str) -> dict:
         """Read only the publicly rendered share page for this exact share code."""
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
         with ExitStack() as resources:
             page = self._new_page()
             resources.callback(page.close)
             url = self.share_url + "?" + urlencode({"productNo": code, "registerCode": "JS", "channelShare": "wxhy"})
-            page.goto(url, wait_until="domcontentloaded")
-            nav_tab = page.get_by_text("历史净值", exact=True)
-            unavailable = page.get_by_text("产品太火爆了", exact=True)
-            nav_tab.or_(unavailable).first.wait_for()
-            if unavailable.is_visible():
+            response = page.goto(url, wait_until="domcontentloaded")
+            if response and not response.ok:
+                raise RuntimeError(f"交行分享页返回 HTTP {response.status}")
+            nav_tab = page.get_by_role("button", name=re.compile(r"历史净值tab$"))
+            try:
+                # The page can keep a transparent error dialog mounted before data loads.
+                state = page.wait_for_function(
+                    """() => {
+                        function shown(element) {
+                            return element?.checkVisibility({
+                                opacityProperty: true, visibilityProperty: true
+                            });
+                        }
+                        const tabs = document.querySelectorAll('[aria-label$="历史净值tab"]');
+                        if (Array.from(tabs).some(shown)) return "nav";
+                        const dialog = document.getElementById("dialogInnerDiv");
+                        if (shown(dialog) && dialog.innerText.includes("产品太火爆了")) return "unavailable";
+                        return false;
+                    }""",
+                    timeout=20_000,
+                ).json_value()
+            except PlaywrightTimeout:
+                raise RuntimeError("交行分享页 20 秒内未显示历史净值或产品不可用提示") from None
+            if state == "unavailable":
                 raise ValueError(f"交行分享页暂未提供施罗德份额 {code}")
             lines = [line.strip() for line in page.locator("body").inner_text().splitlines() if line.strip()]
             label = next((line for line in lines if line.endswith(f"({code})")), "")
