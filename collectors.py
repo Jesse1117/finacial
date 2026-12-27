@@ -659,6 +659,10 @@ class PuYinCollector(BaseCollector):
         return [{"fundCode": fund_code, **nav} for fund_code, nav in matched.values()]
 
 
+class ChinaWealthVerificationRequired(RuntimeError):
+    """The public disclosure site is asking the operator to verify access."""
+
+
 class SchroderCollector(BaseCollector):
     issuer = "施罗德交银理财"
     mode = "中国理财网公开披露页面"
@@ -691,10 +695,10 @@ class SchroderCollector(BaseCollector):
 
     def _wait_for_data(self, page, content) -> None:
         verification = page.get_by_text("请完成安全验证", exact=True)
-        content.or_(verification).first.wait_for()
+        content.filter(visible=True).or_(verification.filter(visible=True)).first.wait_for()
         if verification.is_visible():
             if not self._interactive:
-                raise RuntimeError("中国理财网要求人工安全验证，请手动运行 --issuer schroder --interactive")
+                raise ChinaWealthVerificationRequired("中国理财网要求人工安全验证，可手动运行 --issuer schroder --interactive")
             print("请在浏览器中完成中国理财网的安全验证。", flush=True)
             verification.wait_for(state="hidden", timeout=180_000)
         content.first.wait_for()
@@ -784,27 +788,44 @@ class SchroderCollector(BaseCollector):
             return list(products.values())
 
     def history(self, product: dict) -> list[dict]:
-        if not product["shareCode"]:
-            return []
+        registration = product.get("registrationCode") or ""
+        share_code = product.get("shareCode") or ""
+        if not re.fullmatch(r"Z70070\d+", registration) or not re.fullmatch(r"[A-Za-z0-9]+", share_code):
+            raise ValueError("缺少有效的施罗德登记编码或份额代码")
+        from playwright.sync_api import expect
+
         with ExitStack() as resources:
             page = self._new_page()
             resources.callback(page.close)
-            page.goto(f"{self.detail_url}?prodRegCode={product['registrationCode']}", wait_until="domcontentloaded")
-            nav_header = page.get_by_text(re.compile(r"^份额净值\s*\("))
+            response = page.goto(f"{self.detail_url}?prodRegCode={registration}", wait_until="domcontentloaded")
+            if response and not response.ok:
+                raise RuntimeError(f"中国理财网返回 HTTP {response.status}")
+            nav_header = page.get_by_role("columnheader", name=re.compile(r"^份额累计净值\s*\("))
             table = page.locator(".el-table").filter(has=nav_header)
             self._wait_for_data(page, table)
-            share_field = page.get_by_text("子份额代码：", exact=True).first.locator("..").locator(".el-select")
+            share_field = page.locator(".mb10").filter(has_text="子份额代码：").locator(".el-select").first
             share = share_field.locator("input")
-            if share.count() and share.input_value() != product["shareCode"]:
+            self._wait_for_data(page, share)
+            if share.input_value() != share_code:
                 share_field.click()
-                option = page.get_by_role("option", name=product["shareCode"], exact=True)
-                with page.expect_response(lambda response: response.request.resource_type in ("xhr", "fetch")):
+                option = page.get_by_role("listitem").filter(
+                    has_text=re.compile(rf"^\s*{re.escape(share_code)}\s*$"), visible=True
+                )
+                with page.expect_response(lambda response: response.url.endswith("/product/getNetValueList")) as result:
                     option.click()
-                from playwright.sync_api import expect
-                expect(share).to_have_value(product["shareCode"])
-            elif not share.count():
-                raise RuntimeError("施罗德详情页未显示对应份额")
-            return [nav for row in self._table_rows(table) if len(row) >= 3 and (nav := self._nav(*row[:3]))]
+                nav_response = result.value
+                if not nav_response.ok:
+                    raise RuntimeError(f"中国理财网净值查询返回 HTTP {nav_response.status}")
+                nav_response.finished()
+                # Give the page a render cycle after the selected share's request completes.
+                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                expect(share).to_have_value(share_code)
+            date_cell = table.get_by_role("cell", name=re.compile(r"^\d{4}[/-]\d{2}[/-]\d{2}$"))
+            self._wait_for_data(page, date_cell.first)
+            history = [nav for row in self._table_rows(table) if len(row) >= 3 and (nav := self._nav(*row[:3]))]
+            if not history:
+                raise ValueError(f"中国理财网未披露份额 {share_code} 的净值")
+            return history
 
     def share_data(self, code: str) -> dict:
         """Read only the publicly rendered share page for this exact share code."""

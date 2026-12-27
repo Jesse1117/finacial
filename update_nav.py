@@ -14,7 +14,15 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 
-from collectors import JiaoYinCollector, PuYinCollector, SchroderCollector, ZhongYinCollector, normalize_date, post_jiaoyin
+from collectors import (
+    ChinaWealthVerificationRequired,
+    JiaoYinCollector,
+    PuYinCollector,
+    SchroderCollector,
+    ZhongYinCollector,
+    normalize_date,
+    post_jiaoyin,
+)
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_puyin_risk
 
 if os.name == "nt":
@@ -42,7 +50,11 @@ def read_schroder_catalog(data_dir: Path) -> dict[str, dict]:
         try:
             with (data_dir / name).open("r", encoding="utf-8") as handle:
                 for product in json.load(handle):
-                    products[product["productCode"]] = product
+                    code = product["productCode"]
+                    registered = products.get(code, {}).get("registrationCode")
+                    if registered and not product.get("registrationCode"):
+                        product["registrationCode"] = registered
+                    products[code] = product
         except FileNotFoundError:
             pass
     return products
@@ -202,11 +214,15 @@ def update_schroder(store: FinanceStore, *, interactive: bool = False) -> bool:
     with closing(SchroderCollector(interactive=interactive)) as collector:
         try:
             products = read_schroder_catalog(store.db_path.parent)
+            verification_required = False
             if interactive or not products:
                 try:
                     for item in collector.collect():
                         code = item["productCode"]
                         products[code] = {**item, **products.get(code, {})}
+                except ChinaWealthVerificationRequired as exc:
+                    verification_required = True
+                    print(f"[nav-update] 施罗德目录更新未完成：{exc}", flush=True)
                 except Exception as exc:
                     print(f"[nav-update] 施罗德目录更新未完成：{exc}", flush=True)
             known_registrations = {item.get("registrationCode") for item in products.values() if item.get("shareCode")}
@@ -216,25 +232,52 @@ def update_schroder(store: FinanceStore, *, interactive: bool = False) -> bool:
             }
             codes = set(SCHRODER_KNOWN_SHARES) | {item["shareCode"] for item in products.values() if item.get("shareCode")}
             updated = 0
+            fallback_count = 0
             failures = []
             history_written = 0
             for code in sorted(codes):
+                item = products.get(code, {})
+                source = "交通银行公开产品页"
                 try:
                     disclosed = collector.share_data(code)
-                    item = products.get(code, {})
-                    holding = disclosed["holdingDays"] if disclosed["holdingDays"] is not None else item.get("holdingDays")
+                    if not disclosed.get("navHistory"):
+                        raise ValueError("交行分享页没有净值记录")
+                except Exception as share_error:
+                    if verification_required or not item.get("registrationCode"):
+                        failures.append(code)
+                        print(f"[nav-update] 施罗德份额 {code} 更新失败：{share_error}", flush=True)
+                        continue
+                    try:
+                        disclosed = {
+                            "navHistory": collector.history(item),
+                            "navSourceUrl": f"{collector.detail_url}?prodRegCode={item['registrationCode']}",
+                        }
+                        source = "中国理财网"
+                    except Exception as fallback_error:
+                        if isinstance(fallback_error, ChinaWealthVerificationRequired):
+                            verification_required = True
+                        failures.append(code)
+                        print(f"[nav-update] 施罗德份额 {code} 更新失败：交行 {share_error}，理财网 {fallback_error}", flush=True)
+                        continue
+                try:
+                    holding = disclosed.get("holdingDays")
+                    if holding is None:
+                        holding = item.get("holdingDays")
                     if holding is None or holding > MAX_HOLDING_DAYS:
                         continue
                     merged = {**item, **{key: value for key, value in disclosed.items() if value not in (None, "")}}
                     merged.update(id=item.get("id", f"schroder-{code}"), issuer=collector.issuer,
                                   productCode=code, fundCode=code, shareCode=code, holdingDays=holding,
-                                  shortName=merged["name"], source="交通银行公开产品页")
+                                  shortName=merged["name"], source=source)
                     merged.setdefault("sourceUrl", merged["navSourceUrl"])
                     history = {nav["date"]: nav for nav in item.get("navHistory", [])}
-                    history.update((nav["date"], nav) for nav in disclosed["navHistory"])
+                    for nav in disclosed["navHistory"]:
+                        day = nav["date"]
+                        history[day] = {**history.get(day, {}), **nav}
                     merged["navHistory"] = list(history.values())
                     products[code] = merged
                     updated += 1
+                    fallback_count += source == "中国理财网"
                     history_written += len(disclosed["navHistory"])
                 except Exception as exc:
                     failures.append(code)
@@ -242,7 +285,7 @@ def update_schroder(store: FinanceStore, *, interactive: bool = False) -> bool:
             if not products:
                 raise RuntimeError("没有可导入的施罗德产品")
             save_schroder_catalog(store, list(products.values()))
-            message = f"产品 {len(products)} 个，本次更新 {updated} 个，净值 {history_written} 条"
+            message = f"产品 {len(products)} 个，本次更新 {updated} 个（中国理财网补拉 {fallback_count} 个），净值 {history_written} 条"
             if failures:
                 message += f"，未取得 {len(failures)} 个份额"
             status = "success" if not failures else "partial" if updated else "failed"
