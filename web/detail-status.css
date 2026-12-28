@@ -6,3 +6,96 @@
   font-size: 12px;
   margin: 16px 0 0;
 }
+
+#detail-dialog {
+  --detail-gutter: 26px;
+  --detail-title-size: 17px;
+}
+
+@media (max-width: 900px) {
+  #detail-dialog {
+    --detail-gutter: 14px;
+    --detail-title-size: 15px;
+  }
+}
+
+.mobile-preview #detail-dialog {
+  --detail-gutter: 14px;
+  --detail-title-size: 15px;
+}
+
+#detail-dialog .dialog-head {
+  align-items: center;
+  gap: 8px;
+  padding: 6px var(--detail-gutter);
+}
+
+#detail-name {
+  min-width: 0;
+  font-size: var(--detail-title-size);
+  overflow-wrap: anywhere;
+}
+
+#close-dialog {
+  flex-shrink: 0;
+}
+
+#detail-dialog .detail-body {
+  padding: 10px var(--detail-gutter) 14px;
+}
+
+#detail-dialog .detail-meta {
+  margin-bottom: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+#detail-dialog .detail-meta > div {
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+}
+
+#detail-dialog .detail-meta strong {
+  margin-top: 1px;
+  font-size: 13px;
+}
+
+#detail-dialog .history-list {
+  margin-top: 10px;
+}
+
+#detail-dialog .history-list > div {
+  padding: 4px 6px;
+}
+
+#detail-dialog .detail-monitor {
+  margin: 0 var(--detail-gutter) 10px;
+  padding-top: 7px;
+}
+
+#detail-dialog .detail-monitor h3 {
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+#detail-dialog .detail-monitor p,
+#detail-dialog .detail-body > p {
+  margin: 4px 0 0;
+}
+
+#detail-dialog .detail-monitor-form {
+  gap: 6px;
+}
+
+#detail-dialog .detail-monitor-form :is(input, select) {
+  margin-top: 3px;
+}
+
+@media (max-width: 540px) {
+  #detail-dialog .detail-meta {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.mobile-preview #detail-dialog .detail-meta {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
