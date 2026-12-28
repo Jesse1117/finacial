@@ -10,7 +10,7 @@ import socket
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -42,7 +42,8 @@ QUOTA_MONITOR_MAX_INTERVAL = 3600
 QUOTA_MONITOR_LOCK = threading.Lock()
 PRODUCT_CACHE_LOCK = threading.Lock()
 PRODUCT_LIST_LOCK = threading.Lock()
-# Keep one result so successive pages can share the same sorted list.
+# Keep the latest filtered data and sorted result for paging and sort changes.
+PRODUCT_DATA_CACHE: tuple[tuple, float, list[dict]] | None = None
 PRODUCT_LIST_CACHE: tuple[tuple, float, list[dict]] | None = None
 NBCB_LOOKUP_CACHE: dict[str, dict | None] = {}
 CHINA_TIMEZONE = timezone(timedelta(hours=8))
@@ -95,9 +96,9 @@ def discover_nbcb_product(keyword: str, issuer: str) -> dict | None:
 
 
 def ensure_store_seeded() -> None:
-    with STORE.connect() as db:
-        count = db.execute("SELECT COUNT(*) FROM products").fetchone()[0]
-    if count == 0:
+    with closing(STORE.connect()) as db:
+        has_products = db.execute("SELECT 1 FROM products LIMIT 1").fetchone() is not None
+    if not has_products:
         STORE.import_products(read_products(), "本地演示数据")
 
 
@@ -262,23 +263,33 @@ def product_data_revision() -> tuple:
 
 
 def query_products(params: dict[str, list[str]]) -> list[dict]:
-    global PRODUCT_LIST_CACHE
+    global PRODUCT_DATA_CACHE, PRODUCT_LIST_CACHE
     filters = tuple(params.get(key, [default])[0] for key, default in (
         ("issuer", ""), ("risk", ""), ("keyword", ""), ("maxHoldingDays", ""),
-        ("sort", "annualized30d"), ("order", "desc"),
     ))
+    sort, order = product_sort(params)
     revision = product_data_revision()
-    key = (filters, revision, datetime.now(CHINA_TIMEZONE).date())
+    data_key = (filters, revision, datetime.now(CHINA_TIMEZONE).date(), date.today())
+    key = (data_key, sort, order)
     with PRODUCT_LIST_LOCK:
         cached = PRODUCT_LIST_CACHE
-        if cached and cached[0] == key and time.monotonic() < cached[1]:
+        now = time.monotonic()
+        if cached and cached[0] == key and now < cached[1]:
             return cached[2]
+        data = PRODUCT_DATA_CACHE
 
-    products = build_product_results(params)
-    if products and product_data_revision() == revision:
-        with PRODUCT_LIST_LOCK:
-            PRODUCT_LIST_CACHE = (key, time.monotonic() + 120, products)
-    return products
+    if not data or data[0] != data_key or now >= data[1]:
+        products = build_product_results(params)
+        data = (data_key, time.monotonic() + 120, products)
+        # An exact-code lookup can add a product to the catalog.
+        if products and product_data_revision() == revision:
+            with PRODUCT_LIST_LOCK:
+                PRODUCT_DATA_CACHE = data
+    ordered = sort_product_results(data[2], sort, order)
+    with PRODUCT_LIST_LOCK:
+        if data is PRODUCT_DATA_CACHE:
+            PRODUCT_LIST_CACHE = (key, data[1], ordered)
+    return ordered
 
 
 def normalize_search(text: str) -> str:
@@ -311,14 +322,6 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     raw_keyword = normalize_search(params.get("keyword", [""])[0]).strip()
     terms = raw_keyword.split()
     max_days_raw = params.get("maxHoldingDays", [""])[0]
-    sort = params.get("sort", ["annualized30d"])[0]
-    if sort not in {
-        "name", "issuer", "bank", "riskLevel", "holdingDays", "latestNav", "latestNavDate",
-        "annualized7d", "annualized30d", "annualizedSinceInception", "incomePerTenThousand", "ageDays",
-    }:
-        sort = "annualized30d"
-    order = params.get("order", ["desc"])[0]
-
     if issuer:
         products = [item for item in products if item["issuer"] == issuer]
     if risk:
@@ -348,14 +351,26 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     metrics_map = STORE.share_metrics_map(keys)
     enriched = []
     for item in products:
-        latest = latest_map.get(cache_key(item))
+        key = cache_key(item)
+        latest = latest_map.get(key)
         if latest:
-            history = {nav["date"]: nav for nav in normalize_history(item.get("navHistory", []))}
-            history[latest["date"]] = latest
-            enriched.append(enrich(item, history=list(history.values()), share_metrics=metrics_map.get(cache_key(item))))
+            enriched.append(enrich(item, history=[*(item.get("navHistory") or []), latest], share_metrics=metrics_map.get(key)))
         else:
-            enriched.append(enrich(item, share_metrics=metrics_map.get(cache_key(item))))
+            enriched.append(enrich(item, share_metrics=metrics_map.get(key)))
+    return enriched
 
+
+def product_sort(params: dict[str, list[str]]) -> tuple[str, str]:
+    sort = params.get("sort", ["annualized30d"])[0]
+    if sort not in {
+        "name", "issuer", "bank", "riskLevel", "holdingDays", "latestNav", "latestNavDate",
+        "annualized7d", "annualized30d", "annualizedSinceInception", "incomePerTenThousand", "ageDays",
+    }:
+        sort = "annualized30d"
+    return sort, params.get("order", ["desc"])[0]
+
+
+def sort_product_results(enriched: list[dict], sort: str, order: str) -> list[dict]:
     if sort == "incomePerTenThousand":
         enriched = add_daily_income(enriched)
     elif sort == "annualizedSinceInception":
@@ -568,7 +583,6 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path in {"/login.html", "/login.js", "/auth.css"}:
             self.serve_file(parsed.path)
             return
-        ensure_store_seeded()
         if parsed.path == "/api/products":
             params = parse_qs(parsed.query)
             products = query_products(params)

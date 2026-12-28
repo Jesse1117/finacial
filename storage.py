@@ -9,6 +9,12 @@ from pathlib import Path
 
 
 MAX_HOLDING_DAYS = 30
+SQLITE_BUSY_TIMEOUT_SECONDS = 30
+LEGACY_NAV_DATE = """(
+    nav_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    OR nav_date < '0001-01-01'
+    OR date(nav_date, '+0 days') IS NOT nav_date
+)"""
 
 
 SCHEMA = """
@@ -131,8 +137,14 @@ class FinanceStore:
     def __init__(self, db_path: Path):
         self.db_path = db_path
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
-            db.executescript(SCHEMA)
+        with closing(self.connect()) as db, db:
+            mode = db.execute("PRAGMA journal_mode").fetchone()[0]
+            if mode != "wal":
+                mode = db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+            if mode != "wal":
+                raise sqlite3.OperationalError("无法为净值数据库启用 WAL 模式")
+            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+            db.execute(f"CREATE INDEX IF NOT EXISTS idx_nav_cache_legacy_date ON nav_cache(cache_key) WHERE {LEGACY_NAV_DATE}")
             columns = {row[1] for row in db.execute("PRAGMA table_info(nav_cache_meta)").fetchall()}
             if "full_failed_at" not in columns:
                 db.execute("ALTER TABLE nav_cache_meta ADD COLUMN full_failed_at TEXT")
@@ -140,7 +152,7 @@ class FinanceStore:
                 db.execute("ALTER TABLE nav_cache_meta ADD COLUMN full_failure_message TEXT")
 
     def connect(self):
-        db = sqlite3.connect(self.db_path)
+        db = sqlite3.connect(self.db_path, timeout=SQLITE_BUSY_TIMEOUT_SECONDS)
         db.row_factory = sqlite3.Row
         return db
 
@@ -183,7 +195,7 @@ class FinanceStore:
     def import_products(self, products: list[dict], source: str = "导入文件") -> int:
         now = datetime.now().isoformat(timespec="seconds")
         count = 0
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             for item in products:
                 item = normalize_product(item)
                 days = int(item.get("holdingDays") or item.get("holding_days") or 0)
@@ -244,13 +256,13 @@ class FinanceStore:
         )
 
     def source_runs(self) -> list[dict]:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             return [dict(row) for row in db.execute("SELECT * FROM source_runs ORDER BY source").fetchall()]
 
     def save_nav(self, product_code: str, nav: dict, source: str = "官网净值") -> None:
         """写入一条净值，按产品和净值日去重。"""
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             self._insert_nav(db, product_code, nav, source, now)
 
     def save_nav_history(self, product_code: str, history: list[dict], source: str = "官网净值") -> None:
@@ -258,7 +270,7 @@ class FinanceStore:
         if not history:
             return
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             for nav in history:
                 self._insert_nav(db, product_code, nav, source, now)
 
@@ -323,21 +335,40 @@ class FinanceStore:
     def latest_cache_map(self, cache_keys: set[str] | None = None) -> dict[str, dict]:
         if cache_keys is not None and not cache_keys:
             return {}
-        query = "SELECT cache_key,nav_date,unit_nav,cumulative_nav,collected_at FROM nav_cache"
         latest = {}
         ranks = {}
-        batch_size = 500
-        keys = list(cache_keys) if cache_keys is not None else []
-        batches = (keys[i:i + batch_size] for i in range(0, len(keys), batch_size)) if cache_keys is not None else ([],)
-        with self.connect() as db:
-            for batch in batches:
-                where = " WHERE cache_key IN (" + ", ".join("?" for _ in batch) + ")" if batch else ""
-                for row in db.execute(query + where, batch):
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            keys = list(cache_keys) if cache_keys is not None else [
+                row[0] for row in db.execute("SELECT DISTINCT cache_key FROM nav_cache")
+            ]
+            legacy = {row[0] for row in db.execute(f"SELECT DISTINCT cache_key FROM nav_cache WHERE {LEGACY_NAV_DATE}")}
+            for offset in range(0, len(keys), 400):
+                batch = keys[offset:offset + 400]
+                placeholders = ", ".join("(?, ?)" for _ in batch)
+                rows = db.execute(
+                    f"""WITH targets(cache_key, legacy) AS (VALUES {placeholders})
+                        SELECT nav.cache_key, nav.nav_date, nav.unit_nav, nav.cumulative_nav, nav.collected_at
+                        FROM targets JOIN nav_cache AS nav ON nav.cache_key = targets.cache_key
+                        WHERE targets.legacy = 1
+                        UNION ALL
+                        SELECT nav.cache_key, nav.nav_date, nav.unit_nav, nav.cumulative_nav, nav.collected_at
+                        FROM targets JOIN nav_cache AS nav ON nav.rowid = (
+                            SELECT rowid FROM nav_cache
+                            WHERE cache_key = targets.cache_key ORDER BY nav_date DESC LIMIT 1
+                        )
+                        WHERE targets.legacy = 0""",
+                    [value for key in batch for value in (key, int(key in legacy))],
+                )
+                for row in rows:
+                    key = row["cache_key"]
                     item = {
                         "date": normalize_nav_date(row["nav_date"]), "unitNav": row["unit_nav"],
                         "cumulativeNav": row["cumulative_nav"], "collectedAt": row["collected_at"],
                     }
-                    key = row["cache_key"]
+                    if key not in legacy:
+                        latest[key] = item
+                        continue
                     rank = nav_sort_key(item)
                     if key not in ranks or rank > ranks[key]:
                         ranks[key] = rank
@@ -352,7 +383,7 @@ class FinanceStore:
         cache_keys = {f'{item.get("issuer", "")}:{item.get("fundCode") or item.get("productCode")}' for item in products}
         code_counts: dict[str, int] = {}
         cache_counts: dict[str, int] = {}
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             history_rows = db.execute("SELECT product_code,nav_date FROM nav_history").fetchall()
             cache_rows = db.execute("SELECT cache_key,nav_date FROM nav_cache").fetchall()
         code_dates: dict[str, set[str | None]] = {}
@@ -373,7 +404,7 @@ class FinanceStore:
 
     def record_run(self, source: str, status: str, message: str, imported_count: int = 0) -> None:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 """INSERT INTO source_runs(source,status,message,run_at,imported_count) VALUES(?,?,?,?,?)
                    ON CONFLICT(source) DO UPDATE SET status=excluded.status,message=excluded.message,
@@ -383,7 +414,7 @@ class FinanceStore:
 
     def mark_issuer_cooldown(self, issuer: str, message: str) -> None:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 """INSERT INTO source_cooldowns(issuer,blocked_at,message) VALUES(?,?,?)
                    ON CONFLICT(issuer) DO UPDATE SET blocked_at=excluded.blocked_at,message=excluded.message""",
@@ -391,7 +422,7 @@ class FinanceStore:
             )
 
     def issuer_cooldown(self, issuer: str, cooldown_hours: int = 30) -> dict | None:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             row = db.execute("SELECT blocked_at,message FROM source_cooldowns WHERE issuer=?", (issuer,)).fetchone()
         if not row:
             return None
@@ -408,7 +439,7 @@ class FinanceStore:
         if not codes:
             return []
         placeholders = ",".join("?" for _ in codes)
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             rows = db.execute(
                 f"SELECT nav_date,unit_nav,cumulative_nav,collected_at FROM nav_history "
                 f"WHERE product_code IN ({placeholders}) ORDER BY nav_date",
@@ -445,7 +476,7 @@ class FinanceStore:
 
     def mark_full_success(self, cache_key: str, issuer: str, fund_code: str) -> None:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 """INSERT INTO nav_cache_meta(cache_key,issuer,fund_code,full_fetched_at,last_accessed_at)
                    VALUES(?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET
@@ -456,7 +487,7 @@ class FinanceStore:
             )
 
     def full_fetch_succeeded(self, cache_key: str) -> bool:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             row = db.execute("SELECT full_fetched_at FROM nav_cache_meta WHERE cache_key=?", (cache_key,)).fetchone()
         return bool(row and row[0])
 
@@ -499,7 +530,7 @@ class FinanceStore:
 
     def mark_full_failure(self, cache_key: str, issuer: str, fund_code: str, message: str) -> None:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 """INSERT INTO nav_cache_meta(cache_key,issuer,fund_code,latest_fetched_at,full_fetched_at,full_failed_at,full_failure_message,last_accessed_at)
                    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET
@@ -510,7 +541,7 @@ class FinanceStore:
             )
 
     def full_failure(self, cache_key: str, cooldown_hours: int = 30) -> dict | None:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             row = db.execute(
                 "SELECT full_failed_at,full_failure_message FROM nav_cache_meta WHERE cache_key=?",
                 (cache_key,),
@@ -539,7 +570,7 @@ class FinanceStore:
 
     def cache_fresh(self, cache_key: str, full: bool = False, max_age_hours: int = 24) -> bool:
         field = "full_fetched_at" if full else "latest_fetched_at"
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             row = db.execute(f"SELECT {field} FROM nav_cache_meta WHERE cache_key=?", (cache_key,)).fetchone()
         if not row or not row[0]:
             return False
@@ -549,7 +580,7 @@ class FinanceStore:
             return False
 
     def prune_full_history(self, max_products: int = 300) -> None:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             keep = db.execute(
                 "SELECT cache_key FROM nav_cache_meta WHERE full_fetched_at IS NOT NULL ORDER BY last_accessed_at DESC LIMIT ?",
                 (max_products,),
@@ -563,14 +594,14 @@ class FinanceStore:
 
     def list_quota_monitors(self, enabled_only: bool = False) -> list[dict]:
         where = " WHERE enabled=1" if enabled_only else ""
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             rows = db.execute(
                 f"SELECT * FROM quota_monitors{where} ORDER BY enabled DESC, updated_at DESC, id DESC"
             ).fetchall()
         return [dict(row) for row in rows]
 
     def get_quota_monitor(self, monitor_id: int) -> dict | None:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             row = db.execute("SELECT * FROM quota_monitors WHERE id=?", (monitor_id,)).fetchone()
         return dict(row) if row else None
 
@@ -585,7 +616,7 @@ class FinanceStore:
         interval_seconds: int,
     ) -> dict:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 """INSERT INTO quota_monitors
                    (product_key,issuer,product_code,product_name,source_url,threshold,interval_seconds,created_at,updated_at)
@@ -608,20 +639,20 @@ class FinanceStore:
             return self.get_quota_monitor(monitor_id)
         updates.append(("updated_at", datetime.now().isoformat(timespec="seconds")))
         assignments = ", ".join(f"{key}=?" for key, _ in updates)
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute(f"UPDATE quota_monitors SET {assignments} WHERE id=?", [value for _, value in updates] + [monitor_id])
             row = db.execute("SELECT * FROM quota_monitors WHERE id=?", (monitor_id,)).fetchone()
         return dict(row) if row else None
 
     def delete_quota_monitor(self, monitor_id: int) -> bool:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute("DELETE FROM quota_alerts WHERE monitor_id=?", (monitor_id,))
             result = db.execute("DELETE FROM quota_monitors WHERE id=?", (monitor_id,))
         return result.rowcount > 0
 
     def record_quota_success(self, monitor_id: int, quota: float, product_name: str = "") -> dict | None:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             row = db.execute("SELECT * FROM quota_monitors WHERE id=?", (monitor_id,)).fetchone()
             if not row:
                 return None
@@ -648,7 +679,7 @@ class FinanceStore:
 
     def record_quota_failure(self, monitor_id: int, message: str) -> dict | None:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.execute(
                 "UPDATE quota_monitors SET last_checked_at=?,last_error=?,updated_at=? WHERE id=?",
                 (now, message[:500], now, monitor_id),
@@ -657,7 +688,7 @@ class FinanceStore:
         return dict(row) if row else None
 
     def pending_quota_alerts(self, limit: int = 20) -> list[dict]:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             rows = db.execute(
                 """SELECT a.*,m.product_code,m.product_name,m.issuer
                    FROM quota_alerts a JOIN quota_monitors m ON m.id=a.monitor_id
@@ -668,7 +699,7 @@ class FinanceStore:
 
     def acknowledge_quota_alert(self, alert_id: int) -> bool:
         now = datetime.now().isoformat(timespec="seconds")
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             result = db.execute(
                 "UPDATE quota_alerts SET acknowledged_at=? WHERE id=? AND acknowledged_at IS NULL",
                 (now, alert_id),

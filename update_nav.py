@@ -1007,7 +1007,7 @@ def main() -> int:
         return refresh_all_latest(args.data_dir / "finance.db", prune_only=args.prune_only,
                                   schroder_only=args.issuer == "schroder", interactive=args.interactive,
                                   with_history=args.with_history, history_only=args.history_only)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, sqlite3.Error) as exc:
         print(f"[nav-update] 更新失败：{exc}", file=sys.stderr, flush=True)
         return 1
 
