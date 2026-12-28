@@ -273,7 +273,7 @@ def iter_bocom_shares(
         for issuer, targets in by_issuer.items():
             consecutive_errors = 0
             confirmed = checked = 0
-            reused = fallback = 0
+            reused = fallback = reuse_no_data = 0
             reuse_seconds = fallback_seconds = 0.0
             stage = f"{issuer} 交行分享页{'历史' if history else '最新'}"
             remaining = iter(targets)
@@ -336,9 +336,11 @@ def iter_bocom_shares(
                             on_timeout(product, register_code)
                         if "沃德优选" in (disclosed.get("bocomTags") or []):
                             confirmed += 1
+                        if mode == "复用" and not (disclosed.get("navHistory") or disclosed.get("shareMetrics")):
+                            reuse_no_data += 1
                         yield product, disclosed
                     progress_detail = (f"，复用成功 {reused}（累计 {reuse_seconds:.1f} 秒），"
-                                       f"逐页补查 {fallback}（累计 {fallback_seconds:.1f} 秒）")
+                                       f"复用无净值或业绩 {reuse_no_data}，逐页补查 {fallback}（累计 {fallback_seconds:.1f} 秒）")
                     if checked < len(targets) and not stopped:
                         report_progress(stage, "个产品", checked, len(targets), detail=progress_detail)
             print(f"[nav-progress] {stage} 已查询 {checked}/{len(targets)} 个产品（{checked / len(targets):.1%}）"

@@ -1006,9 +1006,8 @@ class BocomShareBrowser(BaseCollector):
                 self.last_share_fallback = "业绩响应的产品代码不符"
                 return None
             metrics = self._response_share_metrics(performance, code)
-            if not metrics:
-                self.last_share_fallback = "复用查询没有净值和业绩数据"
-                return None
+            # Both data endpoints responded for this verified share. Let the
+            # caller use its official-source fallback if neither has data.
         result.update(navHistory=rows[-1:] if latest_only else rows, shareMetrics=metrics, navTimedOut=False)
         if latest_only:
             result["responseNavHistory"] = rows
