@@ -70,8 +70,9 @@ python auth.py add admin
 - 关键词支持产品名、代码和机构名的字符顺序模糊匹配。输入 `周周鑫8` 可以匹配“周周鑫稳健款最短持有期（交享版）8号A”；输入多个词时用空格分隔，所有词都匹配的产品才会显示
 - 产品列表分页显示，每页 50 条，筛选后自动回到第 1 页
 - 列表和详情默认只读取本地 SQLite 数据库，不会因为翻页或刷新反复访问官网
-- 服务运行期间每天按服务器本机时间 00:00 直接调用采集器，更新已接入机构的最新净值并按批次补拉历史。可通过 `FINANCE_SYNC_TIME` 调整时间
-- 可在项目根目录运行 `python update_nav.py` 手动执行一次与零点定时任务相同的全量净值更新。非默认数据目录可用 `python update_nav.py --data-dir /path/to/data` 指定；任务重叠时第二次运行会提示已有任务正在运行
+- 服务默认按服务器本机时间每天 03:00 只更新最新净值，可通过 `FINANCE_SYNC_TIME` 调整。历史净值通过下面的手动命令补拉
+- 在项目根目录运行 `python update_nav.py` 手动更新最新净值。加 `--with-history` 同时补拉全部产品的历史，加 `--history-only` 只补拉历史。同一产品同一日期的新数据会覆盖数据库及缓存里的旧值
+- 可用 `--data-dir /path/to/data` 指定数据目录。同一数据库同时运行一个更新任务。定时任务遇到冲突时会等待，手动命令会提示已有任务
 - 采集和导入保留最短持有期为 30 天及以下的产品。更新前会清理超过 30 天的产品和净值，也可运行 `python update_nav.py --prune-only` 单独清理数据库
 - 浦银官网目录同步只保留在售公募产品；停售产品和私募产品不会写入本地产品库。历史净值由服务端定时按单产品补拉
 - 手机和电脑的产品表头都可点击切换升序和降序，服务端在分页前对所有筛选结果排序
@@ -84,7 +85,7 @@ python auth.py add admin
 
 交银、中银和浦银的公开入口已经接入采集器。浦银官网原始接口返回的是产品母子记录，采集器按官网页面规则合并母子产品，并过滤停售和私募产品。浦银采集器按产品代码分批请求最新和历史净值。
 
-交银理财的定时和手动净值更新默认使用渠道码 `JY`，优先读取交行 App 公开分享页的历史净值，以最新一条更新列表。分享页报错、超时或没有净值时，最新净值回退到交银理财官网，历史净值继续按批次从官网补拉。分享页连续 5 次请求异常时，本轮剩余交银产品改用官网。可通过 `FINANCE_JIAOYIN_SHARE_REGISTER_CODE` 修改默认渠道码，或在 `data/bocom-products.json` 按 `issuer` 和 `fundCode` 配置单个产品的 `bocomShareRegisterCode`。`bocomTags` 记录交行目录中按份额代码确认的「沃德优选」标签，并在产品详情显示。
+交银理财的最新净值从官网产品列表批量更新。补拉历史时，默认使用渠道码 `JY` 优先读取交行 App 公开分享页。分享页报错、超时或没有历史净值时，改用交银理财官网历史接口。分享页连续 5 次请求异常时，本轮剩余交银产品改用官网。可通过 `FINANCE_JIAOYIN_SHARE_REGISTER_CODE` 修改默认渠道码，或在 `data/bocom-products.json` 按 `issuer` 和 `fundCode` 配置单个产品的 `bocomShareRegisterCode`。`bocomTags` 记录交行目录中按份额代码确认的「沃德优选」标签，并在产品详情显示。
 
 浦银、施罗德和交银分享页采集通过无头 Chromium 访问公开页面。Linux 部署时，使用服务使用的 Python 安装 Playwright，并以服务运行账号安装浏览器：
 
@@ -95,12 +96,12 @@ python3 -m playwright install --with-deps chromium
 
 Windows 默认使用已安装的 Microsoft Edge，也可将环境变量 `FINANCE_PUYIN_BROWSER_CHANNEL` 设置为 `chrome` 来使用已安装的 Google Chrome。定时任务和 `update_nav.py` 都使用同一配置。
 
-施罗德产品目录来自中国理财网。仓库中的 `data/schroder-products.seed.json` 包含 94 个产品的 96 个份额及已核实的公开净值快照。最短持有期均为 30 天及以下。服务器优先从交通银行公开产品页更新净值和成立以来年化。交行查询失败或未返回净值时，按登记编码和份额代码从中国理财网公开详情补拉净值。两处都未取到数据时保留已有净值。中国理财网要求人工安全验证时，定时任务暂停本轮理财网补拉，继续查询交行分享页。
+施罗德产品目录来自中国理财网。仓库中的 `data/schroder-products.seed.json` 包含 94 个产品的 96 个份额及已核实的公开净值快照。最短持有期均为 30 天及以下。最新净值从中国理财网目录读取。补拉历史时优先从交通银行公开产品页更新净值和成立以来年化。交行查询失败或未返回净值时，按登记编码和份额代码从中国理财网公开详情补拉净值。两处都未取到数据时保留已有净值。中国理财网要求人工安全验证时，历史任务暂停本轮理财网补拉，继续查询交行分享页。
 
 ECS 拉取代码并安装 Playwright 后，在项目目录运行：
 
 ```bash
-python3 update_nav.py --issuer schroder
+python3 update_nav.py --issuer schroder --with-history
 ```
 
 脚本自动读取随代码发布的份额清单，更新 `data/finance.db` 并将更新后的配置保存到 `data/schroder-products.json`。同一份额优先使用本地更新后的配置。使用 `--data-dir` 指定其他目录时，将初始清单放在对应目录。可在有图形界面的电脑运行 `python update_nav.py --issuer schroder --interactive`，按中国理财网的提示完成验证并扩充份额清单。
@@ -126,7 +127,7 @@ python sync.py --live --issuer jiaoyin --keyword 5811226356 --limit 1
 - `POST /api/monitors/{id}/check`：立即查询一次宁波银行可售额度
 - `GET /api/monitor-alerts`、`POST /api/monitor-alerts/{id}/ack`：读取和确认网页告警
 
-定时补拉默认每家机构每次最多处理 50 个历史不足 30 条的产品。官网历史接口返回 403 时，该机构暂停历史请求 30 小时，最新净值照常更新。
+历史补拉覆盖全部已接入产品。官网历史接口返回 HTTP 403 时，结束该机构本轮官网历史查询，其余机构继续，未取到的数据保留原值。
 
 额度监测目前使用宁波银行公开页面背后的产品目录接口，只按产品代码精确查询，不抓取全部产品。默认每 60 秒查询一次，允许的间隔范围为 30 秒至 1 小时；查询失败会保留上次成功额度并在监测项中显示错误。服务端需要能调用系统 `curl`（Windows 通常自带 `curl.exe`）。
 

@@ -354,12 +354,7 @@ class JiaoYinCollector(BaseCollector):
         detail = post_jiaoyin("queryJylcProductDetail.do", {"c_fundcode": fund_code, "c_productcode": ""})
         row = detail.get("result", {}).get("jylcProductBo") or {}
         registration = row.get("c_productcode") or product.get("productCode") or fund_code
-        history = self._history(fund_code, registration)
-        value = row.get("f_netvalue")
-        nav_date = normalize_date(row.get("d_date") or row.get("d_cdate"))
-        if not history and value not in (None, "", "--") and nav_date:
-            history = [{"date": nav_date, "unitNav": float(value), "collectedAt": datetime.now().isoformat(timespec="seconds")}]
-        return history
+        return self._history(fund_code, registration)
 
     @staticmethod
     def _history(fund_code: str, registration: str) -> list[dict]:

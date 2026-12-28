@@ -35,7 +35,7 @@ AUTH = AuthStore(USERS_FILE)
 SESSIONS = SessionStore(max_age_hours=24)
 AUTH_ATTEMPTS: dict[tuple[str, str], list[float]] = {}
 LOGIN_LOCK = threading.Lock()
-DAILY_SYNC_TIME = os.getenv("FINANCE_SYNC_TIME", "00:00")
+DAILY_SYNC_TIME = os.getenv("FINANCE_SYNC_TIME", "03:00")
 QUOTA_MONITOR_DEFAULT_INTERVAL = int(os.getenv("FINANCE_QUOTA_INTERVAL", "60"))
 QUOTA_MONITOR_MIN_INTERVAL = 30
 QUOTA_MONITOR_MAX_INTERVAL = 3600
@@ -374,15 +374,16 @@ def daily_sync_loop() -> None:
             hour, minute = (int(part) for part in DAILY_SYNC_TIME.split(":", 1))
             target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
         except (ValueError, TypeError):
-            target = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            target = now.replace(hour=3, minute=0, second=0, microsecond=0)
         if target <= now:
             target += timedelta(days=1)
-        print(f"[daily-sync] 下次全量更新：{target:%Y-%m-%d %H:%M}（本机时间）", flush=True)
+        print(f"[daily-sync] 下次最新净值更新：{target:%Y-%m-%d %H:%M}（服务器本机时间）", flush=True)
         time.sleep((target - now).total_seconds())
         try:
-            refresh_all_latest(DB_FILE)
+            while refresh_all_latest(DB_FILE) == 2:
+                time.sleep(60)
         except Exception as exc:
-            print(f"[daily-sync] 全量更新失败：{exc}", flush=True)
+            print(f"[daily-sync] 最新净值更新失败：{exc}", flush=True)
 
 
 def quota_monitor_loop() -> None:

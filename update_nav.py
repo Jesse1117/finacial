@@ -29,15 +29,12 @@ else:
     import fcntl
 
 
-HISTORY_FAILURE_COOLDOWN_HOURS = 30
 JIAOYIN_SYNC_DELAY = float(os.getenv("FINANCE_JIAOYIN_DELAY", "0.35"))
 JIAOYIN_SHARE_ERROR_LIMIT = 5
 ZHONGYIN_SYNC_DELAY = float(os.getenv("FINANCE_ZHONGYIN_DELAY", "0.8"))
 PUYIN_SYNC_DELAY = float(os.getenv("FINANCE_PUYIN_DELAY", "0.3"))
 JIAOYIN_HISTORY_DELAY = float(os.getenv("FINANCE_JIAOYIN_HISTORY_DELAY", "1.5"))
 ZHONGYIN_HISTORY_DELAY = float(os.getenv("FINANCE_ZHONGYIN_HISTORY_DELAY", "1.0"))
-MIN_HISTORY_RECORDS = 30
-HISTORY_BACKFILL_BATCH = int(os.getenv("FINANCE_HISTORY_BACKFILL_BATCH", "50"))
 SCHRODER_CATALOG = "schroder-products.json"
 SCHRODER_SEED_CATALOG = "schroder-products.seed.json"
 SCHRODER_KNOWN_SHARES = ("182681017A", "182681061A", "182681082B")
@@ -146,91 +143,105 @@ def update_jiaoyin_shares(
                     break
                 continue
             consecutive_errors = 0
-            store.save_nav_history(code, history, "交通银行公开产品页")
-            store.cache_history(key, collector.issuer, fund_code, history, full=True)
+            store.cache_history(key, collector.issuer, fund_code, history, full=True,
+                                product_code=code, source="交通银行公开产品页")
             updated[key] = len(history)
     return updated
 
 
 def update_latest(store: FinanceStore, products: list[dict]) -> bool:
-    """更新全部已接入机构的净值，保留原有历史并按批次补拉。"""
-    failed = False
-    by_key = {cache_key(item): item for item in products}
+    """用批量查询更新各产品最新一条净值。"""
+    success = True
     collectors = [
-        (JiaoYinCollector(), JIAOYIN_SYNC_DELAY, JIAOYIN_HISTORY_DELAY),
-        (ZhongYinCollector(), ZHONGYIN_SYNC_DELAY, ZHONGYIN_HISTORY_DELAY),
-        (PuYinCollector(), PUYIN_SYNC_DELAY, max(PUYIN_SYNC_DELAY, 0.8)),
+        (JiaoYinCollector(), JIAOYIN_SYNC_DELAY),
+        (ZhongYinCollector(), ZHONGYIN_SYNC_DELAY),
+        (PuYinCollector(), PUYIN_SYNC_DELAY),
     ]
-    for collector, delay, history_delay in collectors:
+    for collector, delay in collectors:
+        issuer_products = {cache_key(item): item for item in products if item.get("issuer") == collector.issuer}
+        if not issuer_products:
+            continue
+        run_name = f"{collector.issuer}每日净值"
         try:
-            issuer_products = [item for item in products if item.get("issuer") == collector.issuer]
-            if not issuer_products:
-                continue
-            shared = {}
-            if isinstance(collector, JiaoYinCollector):
-                shared = update_jiaoyin_shares(store, collector, issuer_products, delay)
-                latest = collector.collect_latest(request_delay=delay) if len(shared) < len(issuer_products) else []
-            elif isinstance(collector, PuYinCollector):
-                latest = collector.collect_latest(request_delay=delay, products=issuer_products)
+            if isinstance(collector, PuYinCollector):
+                latest = collector.collect_latest(request_delay=delay, products=list(issuer_products.values()))
             else:
                 latest = collector.collect_latest(request_delay=delay)
             records = []
             for nav in latest:
-                product = by_key.get(f"{collector.issuer}:{nav.get('fundCode')}")
-                if product and cache_key(product) not in shared:
-                    code = product.get("productCode") or product.get("fundCode", "")
+                product = issuer_products.get(f"{collector.issuer}:{nav.get('fundCode')}")
+                if product:
+                    code = product.get("productCode") or product["fundCode"]
                     records.append((cache_key(product), collector.issuer, code, product.get("fundCode") or code, nav))
-            written = store.cache_latest_batch(records) + len(shared)
-            history_written = sum(shared.values())
-            history_failed = False
-            cooldown = store.issuer_cooldown(collector.issuer, HISTORY_FAILURE_COOLDOWN_HOURS)
-            if not cooldown:
-                counts = store.history_counts(issuer_products)
-                targets = [
-                    item for item in issuer_products
-                    if cache_key(item) not in shared
-                    and counts.get(cache_key(item), 0) < MIN_HISTORY_RECORDS
-                    and not store.full_failure(cache_key(item), HISTORY_FAILURE_COOLDOWN_HOURS)
-                ][:HISTORY_BACKFILL_BATCH]
-                for index, product in enumerate(targets):
-                    if index:
-                        time.sleep(history_delay)
-                    key = cache_key(product)
-                    code = product.get("productCode") or product.get("fundCode", "")
-                    fund_code = product.get("fundCode") or code
-                    try:
-                        history = fetch_history(product, collector)
-                        if history:
-                            store.save_nav_history(code, history, product.get("source", "官网净值"))
-                            store.cache_history(key, collector.issuer, fund_code, history, full=True)
-                            if len(history) >= MIN_HISTORY_RECORDS:
-                                store.mark_full_success(key, collector.issuer, fund_code)
-                            history_written += len(history)
-                    except Exception as exc:
-                        failed = True
-                        history_failed = True
-                        store.mark_full_failure(key, collector.issuer, fund_code, str(exc))
-                        print(f"[history-sync] {product.get('id')} failed: {exc}", flush=True)
-                        if is_forbidden(exc):
-                            store.mark_issuer_cooldown(collector.issuer, "历史接口返回 HTTP 403，暂停该机构历史请求")
-                            break
-            message = f"最新净值写入 {written} 条，历史补拉写入 {history_written} 条"
-            if isinstance(collector, JiaoYinCollector):
-                message += f"，交行分享页更新 {len(shared)} 个产品"
-            status = "partial" if history_failed else "success"
-            store.record_run(f"{collector.issuer}每日净值", status, message, written)
+            written = store.cache_latest_batch(records)
+            message = f"最新净值写入 {written} 条"
+            store.record_run(run_name, "success", message, written)
             print(f"[nav-update] {collector.issuer} {message}", flush=True)
         except Exception as exc:
-            failed = True
-            store.record_run(f"{collector.issuer}每日净值", "failed", f"本次更新失败，保留已落库数据：{exc}", 0)
-            print(f"[nav-update] {collector.issuer} failed: {exc}", flush=True)
+            success = False
+            store.record_run(run_name, "failed", str(exc))
+            print(f"[nav-update] {collector.issuer} 最新净值更新失败：{exc}", flush=True)
         finally:
             if isinstance(collector, PuYinCollector):
                 collector.close()
-    return not failed
+    return success
 
 
-def save_schroder_catalog(store: FinanceStore, products: list[dict]) -> int:
+def update_history(store: FinanceStore, products: list[dict]) -> bool:
+    """对全部已接入产品重新查询历史，覆盖同一日期的旧净值。"""
+    success = True
+    collectors = [
+        (JiaoYinCollector(), JIAOYIN_HISTORY_DELAY),
+        (ZhongYinCollector(), ZHONGYIN_HISTORY_DELAY),
+        (PuYinCollector(), max(PUYIN_SYNC_DELAY, 0.8)),
+    ]
+    for collector, delay in collectors:
+        targets = [item for item in products if item.get("issuer") == collector.issuer]
+        if not targets:
+            continue
+        run_name = f"{collector.issuer}历史净值"
+        updated = written = 0
+        try:
+            print(f"[history-sync] {collector.issuer} 开始补拉 {len(targets)} 个产品", flush=True)
+            if isinstance(collector, JiaoYinCollector):
+                shared = update_jiaoyin_shares(store, collector, targets, JIAOYIN_SYNC_DELAY)
+                updated, written = len(shared), sum(shared.values())
+                targets_to_fetch = [item for item in targets if cache_key(item) not in shared]
+                print(f"[history-sync] {collector.issuer} 分享页已更新 {updated} 个产品，官网待查 {len(targets_to_fetch)} 个", flush=True)
+            else:
+                targets_to_fetch = targets
+            for index, product in enumerate(targets_to_fetch):
+                if index and delay > 0:
+                    time.sleep(delay)
+                code = product.get("productCode") or product["fundCode"]
+                fund_code = product.get("fundCode") or code
+                try:
+                    history = fetch_history(product, collector)
+                    if not history:
+                        raise ValueError("官网没有返回净值记录")
+                    store.cache_history(cache_key(product), collector.issuer, fund_code, history, full=True,
+                                        product_code=code, source=product.get("source") or "官网净值")
+                    written += len(history)
+                    updated += 1
+                except Exception as exc:
+                    print(f"[history-sync] {collector.issuer} {fund_code} 未更新：{exc}", flush=True)
+                    if is_forbidden(exc):
+                        print(f"[history-sync] {collector.issuer} 官网拒绝访问（HTTP 403），结束该机构本轮历史查询", flush=True)
+                        break
+        except Exception as exc:
+            print(f"[history-sync] {collector.issuer} 历史净值更新异常：{exc}", flush=True)
+        finally:
+            if isinstance(collector, PuYinCollector):
+                collector.close()
+        status = "success" if updated == len(targets) else "partial" if updated else "failed"
+        success = status == "success" and success
+        message = f"产品更新 {updated}/{len(targets)} 个，历史净值写入 {written} 条"
+        store.record_run(run_name, status, message, written)
+        print(f"[history-sync] {collector.issuer} {message}", flush=True)
+    return success
+
+
+def save_schroder_catalog(store: FinanceStore, products: list[dict], fetched: list[dict], *, history: bool) -> int:
     codes = {item["productCode"] for item in products}
     with closing(store.connect()) as db:
         collisions = codes.intersection(
@@ -238,13 +249,18 @@ def save_schroder_catalog(store: FinanceStore, products: list[dict]) -> int:
         )
     if collisions:
         raise ValueError(f"施罗德产品代码与其他机构重复：{', '.join(sorted(collisions))}")
-    store.import_products(products, SchroderCollector.issuer)
-    records = [
-        (cache_key(item), SchroderCollector.issuer, item["productCode"], item["fundCode"],
-         max(item["navHistory"], key=lambda nav: nav["date"]))
-        for item in products if item["navHistory"]
-    ]
-    written = store.cache_latest_batch(records)
+    if fetched:
+        store.import_products([{**item, "navHistory": []} for item in fetched], SchroderCollector.issuer)
+    if history:
+        for item in fetched:
+            store.cache_history(cache_key(item), item["issuer"], item["fundCode"], item["navHistory"], full=True,
+                                product_code=item["productCode"], source=item["source"])
+        written = sum(len(item["navHistory"]) for item in fetched)
+    else:
+        written = store.cache_latest_batch([
+            (cache_key(item), item["issuer"], item["productCode"], item["fundCode"], item["navHistory"][0])
+            for item in fetched
+        ])
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=store.db_path.parent, delete=False) as handle:
         temporary = Path(handle.name)
         try:
@@ -257,8 +273,47 @@ def save_schroder_catalog(store: FinanceStore, products: list[dict]) -> int:
     return written
 
 
-def update_schroder(store: FinanceStore, *, interactive: bool = False) -> bool:
+def update_schroder_latest(store: FinanceStore) -> bool:
+    """只读取中国理财网目录中的最新净值，按份额代码写入。"""
+    issuer = SchroderCollector.issuer
+    run_name = f"{issuer}每日净值"
+    try:
+        with closing(SchroderCollector()) as collector:
+            catalog = collector.collect()
+        products = read_schroder_catalog(store.db_path.parent)
+        known_registrations = {
+            item.get("registrationCode") for item in [*products.values(), *catalog] if item.get("shareCode")
+        }
+        fetched = []
+        for item in catalog:
+            if not item.get("shareCode") and item.get("registrationCode") in known_registrations:
+                continue
+            if not item["navHistory"]:
+                continue
+            code = item["productCode"]
+            previous = products.get(code, {})
+            nav = max(item["navHistory"], key=lambda value: value["date"])
+            history = {value["date"]: value for value in previous.get("navHistory", [])}
+            if history and nav["date"] < max(history):
+                continue
+            history[nav["date"]] = {**history.get(nav["date"], {}), **nav}
+            products[code] = {**item, **previous, "navHistory": list(history.values())}
+            fetched.append({**products[code], "navHistory": [history[nav["date"]]]})
+        written = save_schroder_catalog(store, list(products.values()), fetched, history=False) if fetched else 0
+        message = f"最新净值写入 {written} 条"
+        store.record_run(run_name, "success", message, written)
+    except Exception as exc:
+        message = f"最新净值更新失败：{exc}"
+        store.record_run(run_name, "failed", message)
+        print(f"[nav-update] {issuer} {message}", flush=True)
+        return False
+    print(f"[nav-update] {issuer} {message}", flush=True)
+    return True
+
+
+def update_schroder_history(store: FinanceStore, *, interactive: bool = False) -> bool:
     with closing(SchroderCollector(interactive=interactive)) as collector:
+        run_name = f"{collector.issuer}历史净值"
         try:
             products = read_schroder_catalog(store.db_path.parent)
             verification_required = False
@@ -278,10 +333,9 @@ def update_schroder(store: FinanceStore, *, interactive: bool = False) -> bool:
                 if item.get("shareCode") or item.get("registrationCode") not in known_registrations
             }
             codes = set(SCHRODER_KNOWN_SHARES) | {item["shareCode"] for item in products.values() if item.get("shareCode")}
-            updated = 0
+            fetched = []
             fallback_count = 0
             failures = []
-            history_written = 0
             for code in sorted(codes):
                 item = products.get(code, {})
                 source = "交通银行公开产品页"
@@ -323,29 +377,31 @@ def update_schroder(store: FinanceStore, *, interactive: bool = False) -> bool:
                         history[day] = {**history.get(day, {}), **nav}
                     merged["navHistory"] = list(history.values())
                     products[code] = merged
-                    updated += 1
+                    fetched.append({**merged, "navHistory": [history[nav["date"]] for nav in disclosed["navHistory"]]})
                     fallback_count += source == "中国理财网"
-                    history_written += len(disclosed["navHistory"])
                 except Exception as exc:
                     failures.append(code)
                     print(f"[nav-update] 施罗德份额 {code} 更新失败：{exc}", flush=True)
             if not products:
                 raise RuntimeError("没有可导入的施罗德产品")
-            save_schroder_catalog(store, list(products.values()))
-            message = f"产品 {len(products)} 个，本次更新 {updated} 个（中国理财网补拉 {fallback_count} 个），净值 {history_written} 条"
+            history_written = save_schroder_catalog(store, list(products.values()), fetched, history=True)
+            message = f"产品 {len(products)} 个，本次更新 {len(fetched)} 个（中国理财网补拉 {fallback_count} 个），净值 {history_written} 条"
             if failures:
                 message += f"，未取得 {len(failures)} 个份额"
-            status = "success" if not failures else "partial" if updated else "failed"
-            store.record_run(collector.issuer, status, message, history_written)
+            status = "success" if not failures else "partial" if fetched else "failed"
+            store.record_run(run_name, status, message, history_written)
             print(f"[nav-update] {collector.issuer} {message}", flush=True)
             return status == "success"
         except Exception as exc:
-            store.record_run(collector.issuer, "failed", str(exc))
+            store.record_run(run_name, "failed", str(exc))
             print(f"[nav-update] {collector.issuer} failed: {exc}", flush=True)
             return False
 
 
-def refresh_all_latest(db_path: Path, *, prune_only: bool = False, schroder_only: bool = False, interactive: bool = False) -> int:
+def refresh_all_latest(
+    db_path: Path, *, with_history: bool = False, history_only: bool = False,
+    prune_only: bool = False, schroder_only: bool = False, interactive: bool = False,
+) -> int:
     """运行一次更新。返回 0 表示成功，1 表示更新有失败，2 表示已有任务。"""
     db_path = db_path.resolve()
     lock_path = db_path.with_name(db_path.name + "-nav-update.lock")
@@ -364,32 +420,44 @@ def refresh_all_latest(db_path: Path, *, prune_only: bool = False, schroder_only
             return 2
 
         store = FinanceStore(db_path)
-        if schroder_only and not prune_only:
-            return 0 if update_schroder(store, interactive=interactive) else 1
-        catalog = read_products(db_path.parent, include_long_holding=True)
-        deleted = store.prune_long_holding_products(catalog)
-        print(f"[nav-update] 已清理最短持有期超过 {MAX_HOLDING_DAYS} 天的产品：{deleted} 个", flush=True)
-        if prune_only:
-            return 0
-        products = [item for item in catalog if item["holdingDays"] <= MAX_HOLDING_DAYS]
-        with closing(store.connect()) as db:
-            needs_seed = db.execute("SELECT 1 FROM products LIMIT 1").fetchone() is None
-        if needs_seed:
-            store.import_products(products, "本地产品目录")
-        print(f"[nav-update] 开始全量更新 {db_path}", flush=True)
-        success = update_latest(store, products)
-        success = update_schroder(store, interactive=interactive) and success
+        products = []
+        if not schroder_only or prune_only:
+            catalog = read_products(db_path.parent, include_long_holding=True)
+            deleted = store.prune_long_holding_products(catalog)
+            print(f"[nav-update] 已清理最短持有期超过 {MAX_HOLDING_DAYS} 天的产品：{deleted} 个", flush=True)
+            if prune_only:
+                return 0
+            products = [item for item in catalog if item["holdingDays"] <= MAX_HOLDING_DAYS]
+            with closing(store.connect()) as db:
+                needs_seed = db.execute("SELECT 1 FROM products LIMIT 1").fetchone() is None
+            if needs_seed:
+                store.import_products(products, "本地产品目录")
+
+        success = True
+        if not history_only and not interactive:
+            print(f"[nav-update] 开始更新最新净值 {db_path}", flush=True)
+            if not schroder_only:
+                success = update_latest(store, products)
+            success = update_schroder_latest(store) and success
+        if with_history or history_only or interactive:
+            print(f"[history-sync] 开始全量补拉历史净值 {db_path}", flush=True)
+            if not schroder_only:
+                success = update_history(store, products) and success
+            success = update_schroder_history(store, interactive=interactive) and success
         print("[nav-update] 更新完成" if success else "[nav-update] 部分更新失败，请查看以上日志", flush=True)
         return 0 if success else 1
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="手动全量更新净值数据库")
+    parser = argparse.ArgumentParser(description="手动更新净值数据库，默认只拉最新净值")
     parser.add_argument(
         "--data-dir", type=Path, default=Path(__file__).resolve().parent / "data",
         help="包含 products.json 和 finance.db 的目录（默认使用项目的 data 目录）",
     )
-    parser.add_argument("--prune-only", action="store_true", help="只清理最短持有期超过 30 天的产品和净值")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--with-history", action="store_true", help="更新最新净值并补拉全部产品的历史净值")
+    mode.add_argument("--history-only", action="store_true", help="只运行全部产品的历史净值补拉")
+    mode.add_argument("--prune-only", action="store_true", help="只清理最短持有期超过 30 天的产品和净值")
     parser.add_argument("--issuer", choices=["all", "schroder"], default="all", help="更新全部机构，或只更新施罗德交银理财")
     parser.add_argument("--interactive", action="store_true", help="打开浏览器，由操作员完成施罗德披露页面的安全验证")
     args = parser.parse_args()
@@ -397,7 +465,8 @@ def main() -> int:
         parser.error("--interactive 仅适用于 --issuer schroder")
     try:
         return refresh_all_latest(args.data_dir / "finance.db", prune_only=args.prune_only,
-                                  schroder_only=args.issuer == "schroder", interactive=args.interactive)
+                                  schroder_only=args.issuer == "schroder", interactive=args.interactive,
+                                  with_history=args.with_history, history_only=args.history_only)
     except (OSError, ValueError) as exc:
         print(f"[nav-update] 更新失败：{exc}", file=sys.stderr, flush=True)
         return 1

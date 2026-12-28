@@ -425,12 +425,15 @@ class FinanceStore:
             row = db.execute("SELECT full_fetched_at FROM nav_cache_meta WHERE cache_key=?", (cache_key,)).fetchone()
         return bool(row and row[0])
 
-    def cache_history(self, cache_key: str, issuer: str, fund_code: str, history: list[dict], full: bool = False) -> None:
+    def cache_history(
+        self, cache_key: str, issuer: str, fund_code: str, history: list[dict], full: bool = False,
+        *, product_code: str | None = None, source: str = "官网净值",
+    ) -> None:
         if not history:
             return
         now = datetime.now().isoformat(timespec="seconds")
         values = history if full else history[-1:]
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             for nav in values:
                 nav_date = normalize_nav_date(nav.get("date"))
                 unit_nav = nav.get("unitNav")
@@ -442,6 +445,8 @@ class FinanceStore:
                        unit_nav=excluded.unit_nav,cumulative_nav=excluded.cumulative_nav,collected_at=excluded.collected_at""",
                     (cache_key, nav_date, float(unit_nav), nav.get("cumulativeNav"), nav.get("collectedAt") or now),
                 )
+                if product_code:
+                    self._insert_nav(db, product_code, nav, source, now)
             db.execute(
                 """INSERT INTO nav_cache_meta(cache_key,issuer,fund_code,latest_fetched_at,full_fetched_at,full_failed_at,full_failure_message,last_accessed_at)
                    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET
