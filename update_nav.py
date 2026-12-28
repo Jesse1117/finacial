@@ -50,9 +50,9 @@ TIMEOUT_RETRY_DELAY = 600
 TIMEOUT_MAX_ATTEMPTS = 5
 
 
-def report_progress(stage: str, unit: str, processed: int, total: int, _matched: int = 0) -> None:
+def report_progress(stage: str, unit: str, processed: int, total: int, _matched: int = 0, *, detail: str = "") -> None:
     if total and (processed <= 1 or processed == total or processed % 5 == 0):
-        print(f"[nav-progress] {stage} {processed}/{total} {unit}（{processed / total:.1%}）", flush=True)
+        print(f"[nav-progress] {stage} {processed}/{total} {unit}（{processed / total:.1%}）{detail}", flush=True)
 
 
 class RetryClients(ExitStack):
@@ -273,6 +273,8 @@ def iter_bocom_shares(
         for issuer, targets in by_issuer.items():
             consecutive_errors = 0
             confirmed = checked = 0
+            reused = fallback = 0
+            reuse_seconds = fallback_seconds = 0.0
             stage = f"{issuer} 交行分享页{'历史' if history else '最新'}"
             remaining = iter(targets)
             available = workers.copy()
@@ -287,20 +289,32 @@ def iter_bocom_shares(
                         time.sleep(delay)
                     fund_code = str(product.get("fundCode") or product["productCode"])
                     share_code = str(product.get("shareCode") or fund_code)
+                    started_at = time.monotonic()
                     future = executor.submit(
                         browser.read_share,
                         share_code, register_code, issuer,
                         latest_only=not history, response_history=history,
                     )
-                    pending[future] = (executor, browser, product, register_code, share_code)
+                    pending[future] = (executor, browser, product, register_code, share_code, started_at)
                     next_start = time.monotonic() + JIAOYIN_SYNC_DELAY
                 if not pending:
                     break
                 done, _ = wait(pending, return_when=FIRST_COMPLETED)
                 for future in done:
-                    executor, browser, product, register_code, share_code = pending.pop(future)
+                    executor, browser, product, register_code, share_code, started_at = pending.pop(future)
                     available.append((executor, browser))
                     checked += 1
+                    elapsed = time.monotonic() - started_at
+                    mode = browser.last_share_mode
+                    if mode == "逐页补查":
+                        fallback += 1
+                        fallback_seconds += elapsed
+                        if fallback <= 3:
+                            print(f"[nav-progress] {issuer} {share_code} {mode}，{browser.last_share_fallback}，"
+                                  f"本次 {elapsed:.1f} 秒", flush=True)
+                    elif mode == "复用" and future.exception() is None:
+                        reused += 1
+                        reuse_seconds += elapsed
                     try:
                         disclosed = future.result()
                     except ValueError:
@@ -323,10 +337,12 @@ def iter_bocom_shares(
                         if "沃德优选" in (disclosed.get("bocomTags") or []):
                             confirmed += 1
                         yield product, disclosed
+                    progress_detail = (f"，复用成功 {reused}（累计 {reuse_seconds:.1f} 秒），"
+                                       f"逐页补查 {fallback}（累计 {fallback_seconds:.1f} 秒）")
                     if checked < len(targets) and not stopped:
-                        report_progress(stage, "个产品", checked, len(targets))
-            print(f"[nav-progress] {stage} 已查询 {checked}/{len(targets)} 个产品（{checked / len(targets):.1%}），"
-                  f"确认沃德优选 {confirmed} 个", flush=True)
+                        report_progress(stage, "个产品", checked, len(targets), detail=progress_detail)
+            print(f"[nav-progress] {stage} 已查询 {checked}/{len(targets)} 个产品（{checked / len(targets):.1%}）"
+                  f"{progress_detail}，确认沃德优选 {confirmed} 个", flush=True)
 
 
 def ward_tag(product: dict, disclosed: dict) -> dict | None:

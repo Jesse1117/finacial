@@ -771,6 +771,8 @@ class BocomShareBrowser(BaseCollector):
         self._interactive = interactive
         self._share_page = None
         self._share_templates = {}
+        self.last_share_mode = "打开页面"
+        self.last_share_fallback = ""
 
     def close(self) -> None:
         self._share_page = None
@@ -936,18 +938,13 @@ class BocomShareBrowser(BaseCollector):
         return codes
 
     def _read_reused_share(self, code: str, register_code: str, *, include_nav: bool, latest_only: bool) -> dict | None:
-        routes = [self.detail_route]
-        if include_nav:
-            routes.extend((self.nav_route, self.metrics_route))
-        if self._share_page.is_closed() or any(route not in self._share_templates for route in routes[:2]):
-            return None
-        requests = []
-        for route in routes:
-            if route in self._share_templates:
+        def query(routes):
+            requests = []
+            for route in routes:
                 endpoint, fields = self._share_templates[route]
                 requests.append((route, endpoint, {**fields, "productNo": code, "registerCode": register_code}))
-        replies = self._share_page.evaluate(
-            """async requests => Promise.all(requests.map(async ([route, path, fields]) => {
+            replies = self._share_page.evaluate(
+                """async requests => Promise.all(requests.map(async ([route, path, fields]) => {
                 try {
                     const response = await fetch(path, {
                         method: "POST",
@@ -962,33 +959,55 @@ class BocomShareBrowser(BaseCollector):
                     return [route, error.name === "TimeoutError" ? 408 : 0, null];
                 }
             }))""", requests,
-        )
-        payloads = {}
-        for route, status, payload in replies:
-            if status in (401, 403, 429):
-                endpoint, _ = self._share_templates[route]
-                raise HTTPError(endpoint, status, "交行分享页拒绝查询", {}, None)
-            if status == 200 and isinstance(payload, dict) and isinstance(payload.get("RSP_BODY"), dict):
-                payloads[route] = payload
+            )
+            payloads = {}
+            for route, status, payload in replies:
+                if status in (401, 403, 429):
+                    endpoint, _ = self._share_templates[route]
+                    raise HTTPError(endpoint, status, "交行分享页拒绝查询", {}, None)
+                if status == 200 and isinstance(payload, dict) and isinstance(payload.get("RSP_BODY"), dict):
+                    payloads[route] = payload
+                else:
+                    reason = "超时" if status in (408, 504) else f"无有效响应（HTTP {status}）" if status else "请求失败"
+                    self.last_share_fallback = f"{route} {reason}"
+            return payloads
 
+        routes = (self.detail_route, self.nav_route) if include_nav else (self.detail_route,)
+        if self._share_page.is_closed() or any(route not in self._share_templates for route in routes):
+            self.last_share_fallback = "复用页面已关闭或缺少请求模板"
+            return None
+        payloads = query(routes)
         detail = payloads.get(self.detail_route)
-        if not detail or self._share_product_codes(detail) != {code}:
+        if not detail:
+            return None
+        if self._share_product_codes(detail) != {code}:
+            self.last_share_fallback = "沃德响应未能确认产品代码"
             return None
         tags = ["沃德优选"] if self._response_has_ward_banner(detail, code) else []
         result = {"bocomTags": tags, "wardTimedOut": False}
         if not include_nav:
             return result
         nav = payloads.get(self.nav_route)
-        if nav is None or self._share_product_codes(nav) - {code}:
+        if nav is None:
+            return None
+        if self._share_product_codes(nav) - {code}:
+            self.last_share_fallback = "净值响应的产品代码不符"
             return None
         rows = self._response_nav_history(nav, code, legacy_table=True)
         metrics = {}
         if not rows:
-            performance = payloads.get(self.metrics_route)
-            if performance is None or self._share_product_codes(performance) - {code}:
+            if self.metrics_route not in self._share_templates:
+                self.last_share_fallback = "缺少业绩请求模板"
+                return None
+            performance = query((self.metrics_route,)).get(self.metrics_route)
+            if performance is None:
+                return None
+            if self._share_product_codes(performance) - {code}:
+                self.last_share_fallback = "业绩响应的产品代码不符"
                 return None
             metrics = self._response_share_metrics(performance, code)
             if not metrics:
+                self.last_share_fallback = "复用查询没有净值和业绩数据"
                 return None
         result.update(navHistory=rows[-1:] if latest_only else rows, shareMetrics=metrics, navTimedOut=False)
         if latest_only:
@@ -1001,16 +1020,21 @@ class BocomShareBrowser(BaseCollector):
     ) -> dict:
         from playwright.sync_api import Error as PlaywrightError
 
+        self.last_share_mode = "打开页面"
+        self.last_share_fallback = ""
         can_reuse = not self._interactive and (latest_only or response_history or not include_nav)
         if can_reuse and self._share_page is not None:
+            self.last_share_mode = "复用"
             try:
                 result = self._read_reused_share(
                     code, register_code, include_nav=include_nav, latest_only=latest_only and not response_history,
                 )
             except PlaywrightError:
+                self.last_share_fallback = "复用页面请求异常"
                 result = None
             if result is not None:
                 return result
+            self.last_share_mode = "逐页补查"
 
         page = self._new_page()
         templates = {}
