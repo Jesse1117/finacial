@@ -48,6 +48,11 @@ TIMEOUT_RETRY_DELAY = 600
 TIMEOUT_MAX_ATTEMPTS = 5
 
 
+def report_progress(stage: str, unit: str, processed: int, total: int, _matched: int = 0) -> None:
+    if total and (processed <= 1 or processed == total or processed % 5 == 0):
+        print(f"[nav-progress] {stage} {processed}/{total} {unit}（{processed / total:.1%}）", flush=True)
+
+
 class RetryClients(ExitStack):
     """Reuse collectors during one retry pass and close them before the next wait."""
 
@@ -86,13 +91,17 @@ class TimeoutRetries:
             if attempt > 2:
                 print(f"[nav-retry] {len(pending)} 个查询仍超时，10 分钟后继续", flush=True)
                 time.sleep(TIMEOUT_RETRY_DELAY)
+            stage = f"超时补查第 {attempt}/{TIMEOUT_MAX_ATTEMPTS} 次"
+            total = len(pending)
+            report_progress(stage, "项", 0, total)
             next_pass = {}
             with RetryClients() as clients:
                 first = True
-                for (source, product_id), task in pending.items():
+                for index, ((source, product_id), task) in enumerate(pending.items(), 1):
                     if source in blocked:
                         failed += 1
                         print(f"[nav-retry] {source} {product_id} 未补查，来源拒绝访问或要求人工验证", flush=True)
+                        report_progress(stage, "项", index, total)
                         continue
                     delay, retry = task
                     if not first and delay > 0:
@@ -110,6 +119,7 @@ class TimeoutRetries:
                             failed += 1
                         if is_forbidden(exc) or isinstance(exc, ChinaWealthVerificationRequired):
                             blocked.add(source)
+                    report_progress(stage, "项", index, total)
             pending = next_pass
             if not pending:
                 break
@@ -230,6 +240,8 @@ def iter_bocom_shares(
     if not by_issuer:
         return
 
+    total = sum(len(targets) for targets in by_issuer.values())
+    print(f"[nav-progress] 交行分享页共 {total} 个产品，正在启动浏览器", flush=True)
     with closing(BocomShareBrowser()) as browser:
         try:
             browser.open()
@@ -243,8 +255,11 @@ def iter_bocom_shares(
         first = True
         for issuer, targets in by_issuer.items():
             consecutive_errors = 0
-            confirmed = 0
+            confirmed = checked = 0
+            stage = f"{issuer} 交行分享页{'历史' if history else '最新'}"
             for product, register_code in targets:
+                report_progress(stage, "个产品", checked, len(targets))
+                checked += 1
                 if not first and JIAOYIN_SYNC_DELAY > 0:
                     time.sleep(JIAOYIN_SYNC_DELAY)
                 first = False
@@ -278,7 +293,8 @@ def iter_bocom_shares(
                 if "沃德优选" in (disclosed.get("bocomTags") or []):
                     confirmed += 1
                 yield product, disclosed
-            print(f"[nav-update] {issuer} 分享页确认沃德优选 {confirmed} 个", flush=True)
+            print(f"[nav-progress] {stage} 已查询 {checked}/{len(targets)} 个产品（{checked / len(targets):.1%}），"
+                  f"确认沃德优选 {confirmed} 个", flush=True)
 
 
 def ward_tag(product: dict, disclosed: dict) -> dict | None:
@@ -444,14 +460,21 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
         try:
             if len(completed) == len(issuer_products):
                 batches = ()
-            elif isinstance(collector, PuYinCollector):
-                on_timeout = partial(defer_puyin_batch, retries) if retries is not None else None
-                batches = collector.iter_latest_batches(request_delay=delay,
-                                                        products=[item for key, item in issuer_products.items() if key not in completed],
-                                                        on_timeout=on_timeout)
             else:
-                on_timeout = partial(note_page_timeout, collector.issuer, timed_out_pages) if retries is not None else None
-                batches = collector.iter_latest_batches(request_delay=delay, on_timeout=on_timeout)
+                is_puyin = isinstance(collector, PuYinCollector)
+                stage = f"{collector.issuer} 官网最新净值"
+                print(f"[nav-progress] {stage} 开始查询，待核对 {len(issuer_products) - len(completed)} 个产品", flush=True)
+                progress = partial(report_progress, stage, "批" if is_puyin else "页")
+                if is_puyin:
+                    on_timeout = partial(defer_puyin_batch, retries) if retries is not None else None
+                    batches = collector.iter_latest_batches(
+                        request_delay=delay, progress=progress,
+                        products=[item for key, item in issuer_products.items() if key not in completed],
+                        on_timeout=on_timeout,
+                    )
+                else:
+                    on_timeout = partial(note_page_timeout, collector.issuer, timed_out_pages) if retries is not None else None
+                    batches = collector.iter_latest_batches(request_delay=delay, progress=progress, on_timeout=on_timeout)
             for latest in batches:
                 records = []
                 for nav in latest:
@@ -546,9 +569,11 @@ def update_history(store: FinanceStore, products: list[dict], *, retries: Timeou
                     tag_error = True
                     print(f"[history-sync] 沃德标签保存失败：{exc}", flush=True)
                 print(f"[history-sync] {collector.issuer} 分享页已更新 {updated} 个产品，官网待查 {len(targets) - updated} 个", flush=True)
-            fallback = (product for product in targets if cache_key(product) not in shared)
-            for index, product in enumerate(fallback):
-                if index and delay > 0:
+            fallback = [product for product in targets if cache_key(product) not in shared]
+            stage = f"{collector.issuer} 官网历史净值"
+            report_progress(stage, "个产品", 0, len(fallback))
+            for index, product in enumerate(fallback, 1):
+                if index > 1 and delay > 0:
                     time.sleep(delay)
                 fund_code = product.get("fundCode") or product["productCode"]
                 try:
@@ -563,6 +588,8 @@ def update_history(store: FinanceStore, products: list[dict], *, retries: Timeou
                     if is_forbidden(exc):
                         print(f"[history-sync] {collector.issuer} 官网拒绝访问（HTTP 403），结束该机构本轮历史查询", flush=True)
                         break
+                finally:
+                    report_progress(stage, "个产品", index, len(fallback))
         except Exception as exc:
             print(f"[history-sync] {collector.issuer} 历史净值更新异常：{exc}", flush=True)
         finally:
@@ -631,8 +658,14 @@ def save_schroder_latest(
 
 def retry_schroder_catalog(store: FinanceStore, shared: set[str], clients: RetryClients, *, interactive: bool) -> int:
     collector = clients.get(partial(SchroderCollector, interactive=True) if interactive else SchroderCollector)
-    catalog = collector.collect()
+    catalog = collect_schroder_directory(collector)
     return save_schroder_latest(store, read_schroder_catalog(store.db_path.parent), catalog, shared)
+
+
+def collect_schroder_directory(collector: SchroderCollector) -> list[dict]:
+    stage = f"{collector.issuer} 中国理财网目录"
+    print(f"[nav-progress] {stage} 开始查询", flush=True)
+    return collector.collect(progress=partial(report_progress, stage, "条"))
 
 
 def defer_schroder_catalog(
@@ -661,7 +694,7 @@ def update_schroder_latest(
         products = read_schroder_catalog(store.db_path.parent)
         if not products or any(cache_key(item) not in shared for item in products.values()):
             with closing(SchroderCollector()) as collector:
-                catalog = collector.collect()
+                catalog = collect_schroder_directory(collector)
             written += save_schroder_latest(store, products, catalog, shared)
     except Exception as exc:
         status = "partial" if written or shared else "failed"
@@ -745,7 +778,7 @@ def update_schroder_history(
             directory_deferred = False
             if interactive or not products:
                 try:
-                    for item in collector.collect():
+                    for item in collect_schroder_directory(collector):
                         code = item["productCode"]
                         products[code] = {**item, **products.get(code, {})}
                 except ChinaWealthVerificationRequired as exc:
@@ -768,7 +801,9 @@ def update_schroder_history(
             fallback_count = performance_count = 0
             failures = []
             deferred = 0
-            for code in sorted(codes):
+            stage = f"{collector.issuer} 历史净值"
+            for index, code in enumerate(sorted(codes)):
+                report_progress(stage, "个份额", index, len(codes))
                 item = products.get(code, {})
                 source = "交通银行公开产品页"
                 timed_out = False
@@ -823,6 +858,7 @@ def update_schroder_history(
                 except Exception as exc:
                     failures.append(code)
                     print(f"[nav-update] 施罗德份额 {code} 更新失败：{exc}", flush=True)
+            report_progress(stage, "个份额", len(codes), len(codes))
             if not products and not (deferred or directory_deferred):
                 raise RuntimeError("没有可导入的施罗德产品")
             history_written = save_schroder_catalog(store, list(products.values()), fetched, history=True) if products else 0

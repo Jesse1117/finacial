@@ -1154,7 +1154,7 @@ class SchroderCollector(BocomShareBrowser):
             "navHistory": [latest] if latest else [],
         }
 
-    def collect(self) -> list[dict]:
+    def collect(self, *, progress=None) -> list[dict]:
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
         with ExitStack() as resources:
@@ -1185,6 +1185,8 @@ class SchroderCollector(BocomShareBrowser):
                     if product:
                         products[product["id"]] = product
                 seen += len(batch)
+                if progress:
+                    progress(seen, total)
                 if seen < total:
                     next_page.click()
                     next_rows = rows.filter(
