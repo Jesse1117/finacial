@@ -137,7 +137,10 @@ def annualized_return(history: list[dict], days: int) -> float | None:
     return (latest["unitNav"] / start["unitNav"]) ** (365 / elapsed) - 1
 
 
-def enrich(product: dict, history: list[dict] | None = None, include_history: bool = True) -> dict:
+def enrich(
+    product: dict, history: list[dict] | None = None, include_history: bool = True,
+    *, share_metrics: dict | None = None,
+) -> dict:
     history = normalize_history(history if history is not None else product.get("navHistory", []))
     latest = history[-1] if history else {}
     result = dict(product)
@@ -150,6 +153,11 @@ def enrich(product: dict, history: list[dict] | None = None, include_history: bo
     result["latestCollectedAt"] = latest.get("collectedAt")
     result["annualized7d"] = annualized_return(history, 7)
     result["annualized30d"] = annualized_return(history, 30)
+    result["latestDataDate"] = latest.get("date")
+    if share_metrics:
+        result["shareMetrics"] = share_metrics
+        result["latestDataDate"] = share_metrics["date"]
+        result["annualized7d"] = share_metrics["annualized7d"]
     inception = result.get("inceptionDate")
     try:
         today = datetime.now(CHINA_TIMEZONE).date()
@@ -157,8 +165,8 @@ def enrich(product: dict, history: list[dict] | None = None, include_history: bo
         result["ageDays"] = age if age >= 0 else None
     except ValueError:
         result["ageDays"] = None
-    if latest.get("date"):
-        age = (date.today() - parse_iso(latest["date"])).days
+    if result["latestDataDate"]:
+        age = (date.today() - parse_iso(result["latestDataDate"])).days
         result["freshness"] = "fresh" if age <= 2 else "stale" if age <= 7 else "outdated"
         result["freshnessDays"] = age
     else:
@@ -171,7 +179,7 @@ def add_daily_income(items: list[dict]) -> list[dict]:
     """列表页只读已经落库的净值，绝不在翻页时访问银行官网。"""
     targets = []
     for item in items:
-        latest_date = item.get("latestNavDate")
+        latest_date = item.get("latestNavDate") if not item.get("shareMetrics") else None
         previous_date = (parse_iso(latest_date) - timedelta(days=1)).isoformat() if latest_date else None
         code = item.get("productCode") if item.get("issuer") != "宁波银行" else None
         targets.append((cache_key(item), code, previous_date))
@@ -180,6 +188,9 @@ def add_daily_income(items: list[dict]) -> list[dict]:
     ])
     result = []
     for item, (key, _, previous_date) in zip(items, targets):
+        if metrics := item.get("shareMetrics"):
+            result.append({**item, "incomePerTenThousand": metrics["incomePerTenThousand"]})
+            continue
         previous_nav = previous_values.get((key, previous_date))
         if previous_nav is None and previous_date:
             previous_nav = next(
@@ -332,16 +343,18 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
             if (not risk or discovered.get("riskLevel") == risk) and within_holding_limit:
                 products.append(discovered)
 
-    latest_map = STORE.latest_cache_map({cache_key(item) for item in products})
+    keys = {cache_key(item) for item in products}
+    latest_map = STORE.latest_cache_map(keys)
+    metrics_map = STORE.share_metrics_map(keys)
     enriched = []
     for item in products:
         latest = latest_map.get(cache_key(item))
         if latest:
             history = {nav["date"]: nav for nav in normalize_history(item.get("navHistory", []))}
             history[latest["date"]] = latest
-            enriched.append(enrich(item, history=list(history.values())))
+            enriched.append(enrich(item, history=list(history.values()), share_metrics=metrics_map.get(cache_key(item))))
         else:
-            enriched.append(enrich(item))
+            enriched.append(enrich(item, share_metrics=metrics_map.get(cache_key(item))))
 
     if sort == "incomePerTenThousand":
         enriched = add_daily_income(enriched)
@@ -351,7 +364,9 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     text_sort = sort in {"name", "issuer", "bank", "riskLevel", "latestNavDate"}
 
     def sort_value(item: dict):
-        value = item.get(sort)
+        value = item.get("latestDataDate" if sort == "latestNavDate" else sort)
+        if sort == "latestNav" and item.get("shareMetrics"):
+            return None
         if value in (None, ""):
             return None
         if text_sort:
@@ -593,7 +608,9 @@ class Handler(BaseHTTPRequestHandler):
             product_id = parsed.path.rsplit("/", 1)[-1]
             product = next((p for p in read_products() if p["id"] == product_id), None)
             if product:
-                self.send_json(add_since_inception_returns([enrich(product, local_history(product))])[0])
+                key = cache_key(product)
+                item = enrich(product, local_history(product), share_metrics=STORE.share_metrics_map({key}).get(key))
+                self.send_json(add_since_inception_returns([item])[0])
             else:
                 self.send_json({"error": "产品不存在"}, 404)
             return

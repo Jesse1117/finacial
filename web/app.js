@@ -51,10 +51,10 @@ function dailyIncome(item) {
   return previousNav > 0 ? (item.latestNav - previousNav) / previousNav * 10_000 : null;
 }
 
-function formatDailyIncome(income) {
+function formatDailyIncome(income, digits = 2) {
   if (!Number.isFinite(income)) return "—";
-  if (Math.abs(income) < 0.005) return "0.00";
-  return `${income > 0 ? "+" : ""}${income.toFixed(2)}`;
+  if (Math.abs(income) < 0.5 * 10 ** -digits) return (0).toFixed(digits);
+  return `${income > 0 ? "+" : ""}${income.toFixed(digits)}`;
 }
 
 function escapeHtml(value) {
@@ -139,7 +139,7 @@ function freshnessLabel(item) {
 
 function renderSummary(items) {
   $("total-count").textContent = state.total || items.length;
-  const dates = items.map((item) => item.latestNavDate).filter(Boolean).sort();
+  const dates = items.map((item) => item.latestDataDate || item.latestNavDate).filter(Boolean).sort();
   $("latest-date").textContent = dates.at(-1) || "-";
   const returns = items.map((item) => item.annualized30d).filter((value) => value != null).sort((a, b) => a - b);
   const middle = returns.length ? returns[Math.floor(returns.length / 2)] : null;
@@ -157,11 +157,12 @@ function renderRows(items) {
       <td>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
       <td><span class="risk-pill">${escapeHtml(item.riskLevel)}</span></td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
-      <td><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></td>
+      <td><strong>${item.shareMetrics ? "—" : item.latestNav?.toFixed(4) ?? "-"}</strong></td>
       <td><span class="return">${formatPercent(item.annualized7d)}</span></td>
+      <td>${formatDailyIncome(dailyIncome(item), item.shareMetrics ? 4 : 2)}</td>
       <td><span class="return">${formatPercent(item.annualized30d)}</span></td>
       <td><span class="return">${item.annualizedSinceInception == null ? "—" : formatPercent(item.annualizedSinceInception)}</span></td>
-      <td><span>${escapeHtml(item.latestNavDate || "-")}</span><span class="freshness ${escapeHtml(item.freshness)}">${escapeHtml(freshnessLabel(item))}</span></td>
+      <td><span>${escapeHtml(item.latestDataDate || item.latestNavDate || "-")}</span><span class="freshness ${escapeHtml(item.freshness)}">${escapeHtml(freshnessLabel(item))}</span></td>
       <td><button class="details-button" data-id="${escapeHtml(item.id)}">查看详情</button></td>
     </tr>`).join("");
 
@@ -176,6 +177,7 @@ function appendMobileRows(items) {
     if (mobileProductIds.has(item.id)) continue;
     mobileProductIds.add(item.id);
     const income = dailyIncome(item);
+    const incomeDigits = item.shareMetrics ? 4 : 2;
     const productCode = escapeHtml(item.productCode);
     const codeMenuButton = productCode ? `<button type="button" class="product-code-toggle" aria-label="产品代码操作" aria-controls="product-code-menu" aria-expanded="false">⋯</button>` : "";
     rows.push(`<tr data-id="${escapeHtml(item.id)}">
@@ -187,8 +189,8 @@ function appendMobileRows(items) {
         <div class="mobile-product-actions"><span class="product-code">${productCode}</span>${codeMenuButton}</div>
       </th>
       <td class="mobile-return ${item.annualized7d < 0 ? "negative" : ""}">${formatPercent(item.annualized7d)}</td>
-      <td class="${Number.isFinite(income) && Math.abs(income) >= 0.005 ? `mobile-return${income < 0 ? " negative" : ""}` : ""}">${formatDailyIncome(income)}</td>
-      <td>${escapeHtml(item.latestNavDate || "—")}</td>
+      <td class="${Number.isFinite(income) && Math.abs(income) >= 0.5 * 10 ** -incomeDigits ? `mobile-return${income < 0 ? " negative" : ""}` : ""}">${formatDailyIncome(income, incomeDigits)}</td>
+      <td>${escapeHtml(item.latestDataDate || item.latestNavDate || "—")}</td>
       <td class="mobile-return ${item.annualized30d < 0 ? "negative" : ""}">${formatPercent(item.annualized30d)}</td>
       <td class="mobile-return ${item.annualizedSinceInception < 0 ? "negative" : ""}">${item.annualizedSinceInception == null ? "—" : formatPercent(item.annualizedSinceInception)}</td>
       <td>${item.ageDays == null ? "—" : `${item.ageDays} 天`}</td>
@@ -414,7 +416,13 @@ async function showDetail(id) {
     $("detail-name").textContent = item.name;
     const history = sortHistory(item.navHistory);
     const recent = history.slice(-5);
-    $("detail-content").innerHTML = `<div class="detail-body"><div class="detail-meta"><div><span>登记编码</span><strong>${item.productCode}</strong></div><div><span>风险等级</span><strong>${item.riskLevel}</strong></div><div><span>最短持有期</span><strong>${item.holdingDays} 天</strong></div><div><span>单位净值</span><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></div><div><span>成立以来年化</span><strong>${item.annualizedSinceInception == null ? "—" : formatPercent(item.annualizedSinceInception)}</strong></div>${item.bocomTags?.includes("沃德优选") ? "<div><span>交通银行标签</span><strong>沃德优选</strong></div>" : ""}</div><div class="chart-range-tabs" role="tablist" aria-label="净值曲线时间范围"><button class="chart-range-tab" type="button" role="tab" data-range="7" aria-selected="false">最近7天</button><button class="chart-range-tab" type="button" role="tab" data-range="30" aria-selected="false">最近30天</button><button class="chart-range-tab" type="button" role="tab" data-range="all" aria-selected="false">成立以来</button></div><div id="detail-chart">${makeChart(history)}</div><div class="history-list">${recent.map((nav) => `<div><span>${nav.date}</span><strong>${nav.unitNav.toFixed(4)}</strong></div>`).join("")}</div></div>`;
+    const metrics = item.shareMetrics;
+    const latestMetrics = metrics ? `
+      <div><span>业绩日期</span><strong>${escapeHtml(metrics.date)}</strong></div>
+      <div><span>万收</span><strong>${formatDailyIncome(metrics.incomePerTenThousand, 4)}</strong></div>
+      <div><span>7日年化</span><strong>${formatPercent(metrics.annualized7d)}</strong></div>` :
+      `<div><span>单位净值</span><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></div>`;
+    $("detail-content").innerHTML = `<div class="detail-body"><div class="detail-meta"><div><span>登记编码</span><strong>${item.productCode}</strong></div><div><span>风险等级</span><strong>${item.riskLevel}</strong></div><div><span>最短持有期</span><strong>${item.holdingDays} 天</strong></div>${latestMetrics}<div><span>成立以来年化</span><strong>${item.annualizedSinceInception == null ? "—" : formatPercent(item.annualizedSinceInception)}</strong></div>${item.bocomTags?.includes("沃德优选") ? "<div><span>交通银行标签</span><strong>沃德优选</strong></div>" : ""}</div><div class="chart-range-tabs" role="tablist" aria-label="净值曲线时间范围"><button class="chart-range-tab" type="button" role="tab" data-range="7" aria-selected="false">最近7天</button><button class="chart-range-tab" type="button" role="tab" data-range="30" aria-selected="false">最近30天</button><button class="chart-range-tab" type="button" role="tab" data-range="all" aria-selected="false">成立以来</button></div><div id="detail-chart">${makeChart(history)}</div><div class="history-list">${recent.map((nav) => `<div><span>${nav.date}</span><strong>${nav.unitNav.toFixed(4)}</strong></div>`).join("")}</div></div>`;
     setupChartRanges(history);
     setupDetailMonitor(item);
   } catch (error) {

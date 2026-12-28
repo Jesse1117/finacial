@@ -794,22 +794,41 @@ class BocomShareBrowser(BaseCollector):
         return row
 
     @classmethod
-    def _response_nav_history(cls, payload: object) -> list[dict]:
-        """Find the net-value table disclosed in a PRDAFD0002 response."""
+    def _response_nav_history(cls, payload: object, code: str, *, legacy_table: bool = False) -> list[dict]:
+        """Read the net-value table from the share page's AJAX response."""
         pending = [payload]
         history = {}
         while pending:
             value = pending.pop()
             if isinstance(value, dict):
+                if any(str(value.get(key) or code).strip() != code for key in ("prdCode", "productNo")):
+                    continue
+                pending.extend(item for key, item in value.items() if key != "dataList")
                 rows = value.get("dataList")
-                if isinstance(rows, list) and "maxlength" in value and "maxBtnText" in value:
-                    for row in rows:
-                        if not isinstance(row, list) or len(row) != 4:
+                titles = value.get("titleList")
+                if not isinstance(titles, list):
+                    titles = []
+                if isinstance(rows, list) and (titles or (legacy_table and "maxlength" in value and "maxBtnText" in value)):
+                    if titles:
+                        labels = [str(title.get("name", "") if isinstance(title, dict) else title) for title in titles]
+                        day_index = next((idx for idx, label in enumerate(labels) if "日期" in label), None)
+                        unit_index = next((idx for idx, label in enumerate(labels)
+                                           if "单位净值" in label and "累计" not in label), None)
+                        if day_index is None or unit_index is None:
                             continue
-                        change = str(row[3] or "").strip()
+                        cumulative_index = next((idx for idx, label in enumerate(labels) if "累计" in label and "净值" in label), None)
+                        change_index = next((idx for idx, label in enumerate(labels) if "涨跌幅" in label or "日增长率" in label), None)
+                    else:
+                        day_index, unit_index, cumulative_index, change_index = 0, 1, 2, 3
+                    column_count = len(titles) or 4
+                    for row in rows:
+                        if not isinstance(row, list) or len(row) != column_count:
+                            continue
+                        change = str(row[change_index] or "").strip() if change_index is not None else ""
                         if change not in ("", "-", "--", "—") and not re.fullmatch(r"[+-]?\d+(?:\.\d+)?%", change):
                             continue
-                        nav = cls._nav(*(str(cell).strip() for cell in row[:3]))
+                        cumulative = str(row[cumulative_index]).strip() if cumulative_index is not None else ""
+                        nav = cls._nav(str(row[day_index]).strip(), str(row[unit_index]).strip(), cumulative)
                         if not nav:
                             continue
                         try:
@@ -819,11 +838,56 @@ class BocomShareBrowser(BaseCollector):
                         if change.endswith("%"):
                             nav["dailyReturn"] = float(change[:-1]) / 100
                         history.setdefault(nav["date"], nav)
-                else:
-                    pending.extend(value.values())
             elif isinstance(value, list):
                 pending.extend(value)
         return [history[day] for day in sorted(history)]
+
+    @classmethod
+    def _response_share_metrics(cls, payload: object, code: str) -> dict:
+        """Read the latest per-ten-thousand income and seven-day yield table."""
+        pending = [payload]
+        metrics = {}
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                if any(str(value.get(key) or code).strip() != code for key in ("prdCode", "productNo")):
+                    continue
+                pending.extend(item for key, item in value.items() if key != "dataList")
+                rows = value.get("dataList")
+                titles = value.get("titleList")
+                if not isinstance(rows, list) or not isinstance(titles, list):
+                    continue
+                labels = [str(title.get("name", "") if isinstance(title, dict) else title) for title in titles]
+                day_index = next((idx for idx, label in enumerate(labels) if "日期" in label), None)
+                income_index = next((idx for idx, label in enumerate(labels) if "万份收益" in label), None)
+                annualized_index = next((idx for idx, label in enumerate(labels)
+                                         if "七日年化" in label or "7日年化" in label), None)
+                if day_index is None or (income_index is None and annualized_index is None):
+                    continue
+                for row in rows:
+                    if not isinstance(row, list) or len(row) != len(labels):
+                        continue
+                    day = normalize_date(str(row[day_index]).strip())
+                    if not day or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                        continue
+                    try:
+                        date.fromisoformat(day)
+                    except ValueError:
+                        continue
+                    item = {"date": day}
+                    if income_index is not None:
+                        raw_income = str(row[income_index]).strip().replace(",", "")
+                        if re.fullmatch(r"[+-]?\d+(?:\.\d+)?", raw_income):
+                            item["incomePerTenThousand"] = float(raw_income)
+                    if annualized_index is not None:
+                        raw_annualized = str(row[annualized_index]).strip().replace(",", "")
+                        if re.fullmatch(r"[+-]?\d+(?:\.\d+)?%", raw_annualized):
+                            item["annualized7d"] = float(raw_annualized[:-1]) / 100
+                    if len(item) > 1 and (not metrics or item["date"] > metrics["date"]):
+                        metrics = item
+            elif isinstance(value, list):
+                pending.extend(value)
+        return metrics
 
     @staticmethod
     def _response_has_ward_banner(payload: object, code: str) -> bool:
@@ -841,8 +905,7 @@ class BocomShareBrowser(BaseCollector):
                 continue
             matched = matched or bool(codes)
             banner = value.get("brandHeaderImageInfo")
-            if (matched and isinstance(banner, dict) and str(banner.get("brandHeaderImageFlag")) == "4"
-                    and banner.get("brandHeaderImageText") == "优中选优、策略稳健、历史业绩亮眼"):
+            if matched and isinstance(banner, dict) and str(banner.get("brandHeaderImageFlag")) == "4":
                 return True
             pending.extend((item, matched) for item in value.values())
         return False
@@ -860,41 +923,48 @@ class BocomShareBrowser(BaseCollector):
             resources.callback(page.close)
             url = self.share_url + "?" + urlencode({"productNo": code, "registerCode": register_code, "channelShare": "wxhy"})
             origin = urlsplit(url)
-            nav_responses = []
-            details = []
+            nav_route = "PRDAFD0002.ajax"
+            metrics_route = "PRDAFD0003.ajax"
+            detail_route = "PRDAFD0007.ajax"
+            responses = []
+            pending_requests = set()
+            failed_requests = set()
+            last_activity = time.monotonic()
 
-            def is_share_response(response, filename):
-                target = urlsplit(response.url)
-                return (response.ok and response.request.resource_type in ("xhr", "fetch")
+            def is_share_request(request):
+                target = urlsplit(request.url)
+                return (request.resource_type in ("xhr", "fetch")
                         and (target.scheme, target.netloc) == (origin.scheme, origin.netloc)
-                        and target.path.endswith("/" + filename))
+                        and target.path.rsplit("/", 1)[-1] in (nav_route, metrics_route, detail_route))
 
-            def is_nav_response(response):
-                return is_share_response(response, "PRDAFD0002.ajax")
+            def watch_request(request):
+                nonlocal last_activity
+                if is_share_request(request):
+                    pending_requests.add(request)
+                    last_activity = time.monotonic()
+
+            def finish_request(request):
+                nonlocal last_activity
+                if request in pending_requests:
+                    pending_requests.discard(request)
+                    last_activity = time.monotonic()
+
+            def fail_request(request):
+                if request in pending_requests:
+                    failed_requests.add(request)
+                finish_request(request)
 
             def watch_response(response):
-                if is_share_response(response, "PRDAFD0007.ajax"):
-                    details.append(response)
-                elif include_nav and is_nav_response(response):
-                    nav_responses.append(response)
+                if is_share_request(response.request):
+                    responses.append(response)
 
-            def observed_history():
-                by_date = {}
-                for response in nav_responses:
-                    try:
-                        rows = self._response_nav_history(response.json())
-                    except (ValueError, PlaywrightError):
-                        continue
-                    by_date.update((nav["date"], nav) for nav in rows)
-                return [by_date[day] for day in sorted(by_date)]
-
+            page.on("request", watch_request)
+            page.on("requestfinished", finish_request)
+            page.on("requestfailed", fail_request)
             page.on("response", watch_response)
             response = page.goto(url, wait_until="domcontentloaded")
             if response and not response.ok:
                 raise HTTPError(url, response.status, "交行分享页查询失败", {}, None)
-            nav_tab = page.get_by_role("button", name=re.compile(r"历史净值tab$")).or_(
-                page.get_by_text("历史净值", exact=True)
-            ).filter(visible=True).first
             code_label = re.compile(rf"(?:[（(]\s*{re.escape(code)}\s*[）)]|^产品代码\s*[:：]\s*{re.escape(code)})$")
             issuer_labels = [issuer_label, issuer_label + "有限公司", issuer_label + "有限责任公司"]
             try:
@@ -927,45 +997,77 @@ class BocomShareBrowser(BaseCollector):
             if not label or not any(line in issuer_labels or (line.startswith(issuer_label) and line.endswith("理财产品"))
                                     for line in lines):
                 raise ValueError(f"交行分享页未确认产品份额 {code}")
-            ward_label = page.get_by_text("沃德优选", exact=True).filter(visible=True)
-            has_ward_tag = any(label.evaluate(
-                """element => {
-                    for (let current = element; current; current = current.parentElement) {
-                        const style = getComputedStyle(current);
-                        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) < 0.01) return false;
-                    }
-                    return element.getClientRects().length > 0;
-                }"""
-            ) for label in ward_label.all())
-            if not has_ward_tag:
-                for response in reversed(details):
-                    try:
-                        has_ward_tag = self._response_has_ward_banner(response.json(), code)
-                    except (ValueError, PlaywrightError):
-                        continue
-                    if has_ward_tag:
-                        break
-            tags = ["沃德优选"] if has_ward_tag else []
+            deadline = time.monotonic() + 20
+            last_activity = time.monotonic()
+            while (remaining := deadline - time.monotonic()) > 0:
+                if not pending_requests and time.monotonic() - last_activity >= 1:
+                    break
+                # Pump both request completion and failure events during the initial page load.
+                page.wait_for_timeout(min(100, remaining * 1000))
+
+            statuses = {}
+            payloads = {}
+            for received in responses[:]:
+                if received.request in pending_requests or received.request in failed_requests:
+                    continue
+                route = urlsplit(received.url).path.rsplit("/", 1)[-1]
+                statuses.setdefault(route, []).append(received)
+                if not received.ok:
+                    continue
+                try:
+                    payload = received.json()
+                except (ValueError, PlaywrightError):
+                    continue
+                payloads.setdefault(route, []).append(payload)
+
+            by_date = {}
+            share_metrics = {}
+            if include_nav:
+                for payload in payloads.get(nav_route, ()):
+                    rows = self._response_nav_history(payload, code, legacy_table=True)
+                    by_date.update((row["date"], row) for row in rows)
+                if not by_date:
+                    candidates = [self._response_share_metrics(payload, code) for payload in payloads.get(metrics_route, ())]
+                    share_metrics = max((item for item in candidates if item), key=lambda item: item["date"], default={})
+            response_rows = [by_date[day] for day in sorted(by_date)]
+            has_ward = any(
+                self._response_has_ward_banner(payload, code)
+                for payload in payloads.get(detail_route, ())
+            )
+            tags = ["沃德优选"] if has_ward else []
+            timed_out_routes = {urlsplit(request.url).path.rsplit("/", 1)[-1] for request in pending_requests}
+            timed_out_routes.update(
+                urlsplit(request.url).path.rsplit("/", 1)[-1]
+                for request in failed_requests if "TIMED_OUT" in (request.failure or "")
+            )
+            details = statuses.get(detail_route, ())
+            ward_timed_out = not tags and detail_route not in payloads and (
+                detail_route in timed_out_routes or any(item.status in (408, 504) for item in details)
+            )
+            tag_result = {"bocomTags": tags, "wardTimedOut": ward_timed_out}
             if not include_nav:
-                return {"bocomTags": tags}
+                if details and not ward_timed_out and not any(response.ok for response in details):
+                    failed = details[-1]
+                    raise HTTPError(failed.url, failed.status, "交行分享页沃德查询失败", {}, None)
+                return tag_result
+            nav_routes = (nav_route, metrics_route)
+            nav_responses = [item for route in nav_routes for item in statuses.get(route, ())]
+            has_data = bool(response_rows or share_metrics)
+            if not has_data and not tags and nav_responses and not any(item.ok for item in nav_responses):
+                failed = nav_responses[-1]
+                raise HTTPError(failed.url, failed.status, "交行分享页净值查询失败", {}, None)
+            nav_timed_out = not has_data and (
+                any(route in timed_out_routes for route in nav_routes)
+                or any(item.status in (408, 504) for item in nav_responses)
+            )
+            if nav_timed_out and not tags:
+                raise TimeoutError(f"交行分享页未收到份额 {code} 的净值响应")
             if response_history:
-                history = observed_history()
-                if not history:
-                    try:
-                        with page.expect_response(is_nav_response, timeout=20_000):
-                            nav_tab.click()
-                    except PlaywrightTimeout:
-                        history = observed_history()
-                        if not history and not tags:
-                            raise TimeoutError(f"交行分享页未收到份额 {code} 的净值响应") from None
-                        if not history:
-                            return {"bocomTags": tags, "navHistory": [], "navTimedOut": True}
-                    else:
-                        history = observed_history()
-                return {"bocomTags": tags, "navHistory": history}
-            response_rows = observed_history()
-            if latest_only and response_rows:
-                return {"bocomTags": tags, "navHistory": response_rows[-1:], "responseNavHistory": response_rows}
+                return {**tag_result, "navHistory": response_rows, "shareMetrics": share_metrics,
+                        "navTimedOut": nav_timed_out}
+            if latest_only:
+                return {**tag_result, "navHistory": response_rows[-1:], "responseNavHistory": response_rows,
+                        "shareMetrics": share_metrics, "navTimedOut": nav_timed_out}
             name = lines[lines.index(label) + 1] if lines.index(label) + 1 < len(lines) else label
             if not name.startswith(issuer_label.removesuffix("有限公司")):
                 name = code_label.sub("", label).strip()
@@ -984,36 +1086,17 @@ class BocomShareBrowser(BaseCollector):
                     inception = normalize_date(period[1])
                     if annual:
                         published = {"date": normalize_date(period[2]), "value": float(annual[1]) / 100}
-            history = []
-            nav_timed_out = False
-            if not response_rows:
-                try:
-                    nav_tab.click()
-                    table = page.locator(".c-table:visible, table:visible").filter(has=page.get_by_text("累计净值", exact=True))
-                    rows = table.locator(".table-tr:visible, tbody tr:visible")
-                    rows.filter(has_text=re.compile(r"\d{4}[/-]\d{2}[/-]\d{2}")).first.wait_for()
-                    for row in rows.all():
-                        cells = row.locator(".table-td, td").all_inner_texts()
-                        if len(cells) >= 3 and (nav := self._nav(*(cell.strip() for cell in cells[:3]))):
-                            history.append(nav)
-                except PlaywrightTimeout:
-                    response_rows = observed_history()
-                    if not tags and not response_rows:
-                        raise
-                    nav_timed_out = not response_rows
-                else:
-                    response_rows = observed_history()
-            if latest_only:
-                recent = response_rows[-1:] or sorted(history, key=lambda row: row["date"])[-1:]
-                return {"bocomTags": tags, "navHistory": recent, "responseNavHistory": response_rows,
-                        "navTimedOut": nav_timed_out}
             disclosed = {
                 "name": name, "holdingDays": holding, "riskLevel": f"R{risk[1]}" if risk else "",
                 "inceptionDate": inception, "publishedInceptionReturn": published,
-                "bank": "交通银行", "navSourceUrl": url, "navHistory": response_rows or history,
+                "bank": "交通银行", "navSourceUrl": url, "navHistory": response_rows,
             }
+            if share_metrics:
+                disclosed["shareMetrics"] = share_metrics
             if tags:
                 disclosed["bocomTags"] = tags
+            if ward_timed_out:
+                disclosed["wardTimedOut"] = True
             if nav_timed_out:
                 disclosed["navTimedOut"] = True
             return disclosed

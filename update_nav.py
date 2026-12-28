@@ -164,7 +164,7 @@ def read_products(data_dir: Path, *, include_long_holding: bool = False) -> list
         if code:
             identity = (product.get("issuer"), str(product.get("fundCode") or code))
             bocom = bocom_products.get(identity, {})
-            for field in ("bocomTags", "bocomShareRegisterCode"):
+            for field in ("bocomTags", "bocomShareRegisterCode", "shareCode"):
                 if field in bocom:
                     product[field] = bocom[field]
             if identity in bocom_tags:
@@ -210,7 +210,9 @@ def bocom_share_register_code(product: dict, jiaoyin: JiaoYinCollector) -> str:
     if issuer == SchroderCollector.issuer and product.get("shareCode"):
         return "JS"
     if issuer == PuYinCollector.issuer and (
-        "交通银行" in (product.get("bank") or "") or "交享版" in (product.get("name") or "")
+        any(bank in (product.get("bank") or "") for bank in ("交通银行", "交行"))
+        or "交享版" in (product.get("name") or "")
+        or "沃德优选" in (product.get("bocomTags") or ())
     ):
         return "66"
     return ""
@@ -219,7 +221,7 @@ def bocom_share_register_code(product: dict, jiaoyin: JiaoYinCollector) -> str:
 def iter_bocom_shares(
     jiaoyin: JiaoYinCollector, products: list[dict], *, history: bool = False, on_timeout=None,
 ) -> Iterator[tuple[dict, dict]]:
-    """Read portfolio tags and yield each share result as it arrives."""
+    """Read NAV, performance and Ward tags for products sold through BOCOM."""
     by_issuer: dict[str, list[tuple[dict, str]]] = {}
     for product in products:
         register_code = bocom_share_register_code(product, jiaoyin)
@@ -250,7 +252,7 @@ def iter_bocom_shares(
                 share_code = str(product.get("shareCode") or fund_code)
                 try:
                     disclosed = browser.read_share(
-                        share_code, register_code, issuer, include_nav=issuer in (jiaoyin.issuer, SchroderCollector.issuer),
+                        share_code, register_code, issuer,
                         latest_only=not history, response_history=history,
                     )
                 except ValueError:
@@ -271,7 +273,7 @@ def iter_bocom_shares(
                         break
                     continue
                 consecutive_errors = 0
-                if on_timeout is not None and disclosed.get("navTimedOut"):
+                if on_timeout is not None and (disclosed.get("navTimedOut") or disclosed.get("wardTimedOut")):
                     on_timeout(product, register_code)
                 if "沃德优选" in (disclosed.get("bocomTags") or []):
                     confirmed += 1
@@ -323,12 +325,15 @@ def log_ward_counts(path: Path) -> None:
 def save_shared_nav(store: FinanceStore, product: dict, disclosed: dict, *, history: bool) -> int:
     rows = disclosed.get("navHistory") or []
     if not rows:
+        if metrics := disclosed.get("shareMetrics"):
+            store.save_share_metrics(cache_key(product), metrics)
         return 0
     if not history:
         rows = disclosed.get("responseNavHistory") or [max(rows, key=lambda nav: nav["date"])]
     code = product.get("productCode") or product["fundCode"]
     store.cache_history(cache_key(product), product["issuer"], product.get("fundCode") or code, rows,
-                        full=True, mark_full=history, product_code=code, source="交通银行公开产品页")
+                        full=True, mark_full=history, product_code=code, source="交通银行公开产品页",
+                        replace_share_metrics=True)
     return len(rows)
 
 
@@ -337,16 +342,17 @@ def retry_bocom_product(
 ) -> int:
     issuer = product["issuer"]
     share_code = str(product.get("shareCode") or product.get("fundCode") or product["productCode"])
-    include_nav = issuer in (JiaoYinCollector.issuer, SchroderCollector.issuer)
     disclosed = clients.get(BocomShareBrowser).read_share(
-        share_code, register_code, issuer, include_nav=include_nav, latest_only=not history, response_history=history,
+        share_code, register_code, issuer, latest_only=not history, response_history=history,
     )
     if tag := ward_tag(product, disclosed):
         save_bocom_tags(store.db_path.parent / BOCOM_TAG_CACHE, [tag])
     if disclosed.get("navTimedOut"):
         raise TimeoutError("交行分享页未收到净值")
-    written = save_shared_nav(store, product, disclosed, history=history) if include_nav else 0
-    if include_nav and not written:
+    written = save_shared_nav(store, product, disclosed, history=history)
+    if disclosed.get("wardTimedOut"):
+        raise TimeoutError("交行分享页未收到沃德信息")
+    if not written and not disclosed.get("shareMetrics"):
         raise ValueError("交行分享页没有返回净值记录")
     return written
 
@@ -391,8 +397,9 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
     """更新最新净值，并保存同一分享页响应已经返回的历史。"""
     success = True
     jiaoyin = JiaoYinCollector()
-    shared = {jiaoyin.issuer: set(), SchroderCollector.issuer: set()}
-    extra_history = dict.fromkeys(shared, 0)
+    shared = {}
+    extra_history = {}
+    performance_counts = {}
     tags = []
     on_timeout = partial(defer_bocom_timeout, retries, False) if retries is not None else None
     with closing(iter_bocom_shares(jiaoyin, products, on_timeout=on_timeout)) as shares:
@@ -400,12 +407,15 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
             if tag := ward_tag(product, disclosed):
                 tags.append(tag)
             issuer = product["issuer"]
-            if issuer not in shared or not disclosed.get("navHistory"):
+            if not (disclosed.get("navHistory") or disclosed.get("shareMetrics")):
                 continue
             try:
                 written = save_shared_nav(store, product, disclosed, history=False)
-                shared[issuer].add(cache_key(product))
-                extra_history[issuer] += written - 1
+                shared.setdefault(issuer, set()).add(cache_key(product))
+                if written:
+                    extra_history[issuer] = extra_history.get(issuer, 0) + written - 1
+                else:
+                    performance_counts[issuer] = performance_counts.get(issuer, 0) + 1
             except (OSError, ValueError, sqlite3.Error) as exc:
                 success = False
                 print(f"[nav-update] {cache_key(product)} 分享页净值写入失败：{exc}", flush=True)
@@ -426,20 +436,22 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
         run_name = f"{collector.issuer}每日净值"
         from_share = shared.get(collector.issuer, set())
         completed = set(from_share)
-        written = len(completed)
+        performance_count = performance_counts.get(collector.issuer, 0)
+        written = len(completed) - performance_count
         timed_out_pages = []
         error = None
         pending_before = len(retries.pending) if retries is not None else 0
         try:
-            if isinstance(collector, PuYinCollector):
+            if len(completed) == len(issuer_products):
+                batches = ()
+            elif isinstance(collector, PuYinCollector):
                 on_timeout = partial(defer_puyin_batch, retries) if retries is not None else None
-                batches = collector.iter_latest_batches(request_delay=delay, products=list(issuer_products.values()),
+                batches = collector.iter_latest_batches(request_delay=delay,
+                                                        products=[item for key, item in issuer_products.items() if key not in completed],
                                                         on_timeout=on_timeout)
-            elif len(completed) < len(issuer_products):
+            else:
                 on_timeout = partial(note_page_timeout, collector.issuer, timed_out_pages) if retries is not None else None
                 batches = collector.iter_latest_batches(request_delay=delay, on_timeout=on_timeout)
-            else:
-                batches = ()
             for latest in batches:
                 records = []
                 for nav in latest:
@@ -465,10 +477,10 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
                     retries.add(f"{collector.issuer}官网最新", product, delay,
                                 partial(retry_official_latest, store, product, type(collector)))
         pending_count = len(retries.pending) - pending_before if retries is not None else 0
-        status = ("partial" if written else "failed") if error or pending_count else "success"
+        status = ("partial" if completed else "failed") if error or pending_count else "success"
         message = f"最新净值写入 {written} 条"
-        if isinstance(collector, JiaoYinCollector):
-            message += f"，分享页 {len(from_share)} 个产品，随响应补写历史 {extra_history[collector.issuer]} 条"
+        if from_share:
+            message += f"，分享页 {len(from_share)} 个产品（其中业绩 {performance_count} 个），随响应补写历史 {extra_history.get(collector.issuer, 0)} 条"
         if error:
             message += f"，官网查询失败：{error}"
         if pending_count:
@@ -476,7 +488,10 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
         store.record_run(run_name, status, message, written)
         print(f"[nav-update] {collector.issuer} {message}", flush=True)
     schroder = SchroderCollector.issuer
-    return update_schroder_latest(store, shared[schroder], extra_history[schroder], retries=retries) and success
+    return update_schroder_latest(
+        store, shared.get(schroder, set()), extra_history.get(schroder, 0),
+        performance_count=performance_counts.get(schroder, 0), retries=retries,
+    ) and success
 
 
 def save_official_history(store: FinanceStore, product: dict, collector) -> int:
@@ -496,8 +511,9 @@ def retry_official_history(store: FinanceStore, product: dict, collector_type, c
 def update_history(store: FinanceStore, products: list[dict], *, retries: TimeoutRetries | None = None) -> bool:
     """对全部已接入产品重新查询历史，覆盖同一日期的旧净值。"""
     success = True
+    jiaoyin = JiaoYinCollector()
     collectors = [
-        (JiaoYinCollector(), JIAOYIN_HISTORY_DELAY),
+        (jiaoyin, JIAOYIN_HISTORY_DELAY),
         (ZhongYinCollector(), ZHONGYIN_HISTORY_DELAY),
         (PuYinCollector(), max(PUYIN_SYNC_DELAY, 0.8)),
     ]
@@ -506,22 +522,24 @@ def update_history(store: FinanceStore, products: list[dict], *, retries: Timeou
         if not targets:
             continue
         run_name = f"{collector.issuer}历史净值"
-        updated = written = deferred = 0
+        updated = written = deferred = performance_count = 0
         shared = set()
         tag_error = False
         try:
             print(f"[history-sync] {collector.issuer} 开始补拉 {len(targets)} 个产品", flush=True)
-            if isinstance(collector, JiaoYinCollector):
+            if any(bocom_share_register_code(item, jiaoyin) for item in targets):
                 tags = []
                 on_timeout = partial(defer_bocom_timeout, retries, True) if retries is not None else None
-                with closing(iter_bocom_shares(collector, targets, history=True, on_timeout=on_timeout)) as shares:
+                with closing(iter_bocom_shares(jiaoyin, targets, history=True, on_timeout=on_timeout)) as shares:
                     for product, disclosed in shares:
                         if tag := ward_tag(product, disclosed):
                             tags.append(tag)
-                        if count := save_shared_nav(store, product, disclosed, history=True):
+                        count = save_shared_nav(store, product, disclosed, history=True)
+                        if count or disclosed.get("shareMetrics"):
                             shared.add(cache_key(product))
                             written += count
                             updated += 1
+                            performance_count += count == 0
                 try:
                     save_bocom_tags(store.db_path.parent / BOCOM_TAG_CACHE, tags)
                 except (OSError, ValueError, KeyError) as exc:
@@ -553,6 +571,8 @@ def update_history(store: FinanceStore, products: list[dict], *, retries: Timeou
         status = "success" if updated == len(targets) and not tag_error else "partial" if updated else "failed"
         success = updated + deferred == len(targets) and not tag_error and success
         message = f"产品更新 {updated}/{len(targets)} 个，历史净值写入 {written} 条"
+        if performance_count:
+            message += f"，分享页业绩 {performance_count} 个"
         if deferred:
             message += f"，超时待补查 {deferred} 个产品"
         store.record_run(run_name, status, message, written)
@@ -573,7 +593,8 @@ def save_schroder_catalog(store: FinanceStore, products: list[dict], fetched: li
     if history:
         for item in fetched:
             store.cache_history(cache_key(item), item["issuer"], item["fundCode"], item["navHistory"], full=True,
-                                product_code=item["productCode"], source=item["source"])
+                                product_code=item["productCode"], source=item["source"],
+                                replace_share_metrics=item["source"] == "交通银行公开产品页")
         written = sum(len(item["navHistory"]) for item in fetched)
     else:
         written = store.cache_latest_batch([
@@ -625,16 +646,17 @@ def defer_schroder_catalog(
 
 
 def update_schroder_latest(
-    store: FinanceStore, shared: set[str], extra_history: int, *, retries: TimeoutRetries | None = None,
+    store: FinanceStore, shared: set[str], extra_history: int, *, performance_count: int = 0,
+    retries: TimeoutRetries | None = None,
 ) -> bool:
     """补齐交行分享页未更新的份额。"""
     issuer = SchroderCollector.issuer
     run_name = f"{issuer}每日净值"
-    written = len(shared)
+    written = len(shared) - performance_count
     status = "success"
     deferred = False
     products = {}
-    message = f"分享页 {written} 个产品，随响应补写历史 {extra_history} 条"
+    message = f"分享页 {len(shared)} 个产品（其中业绩 {performance_count} 个），随响应补写历史 {extra_history} 条"
     try:
         products = read_schroder_catalog(store.db_path.parent)
         if not products or any(cache_key(item) not in shared for item in products.values()):
@@ -642,7 +664,7 @@ def update_schroder_latest(
                 catalog = collector.collect()
             written += save_schroder_latest(store, products, catalog, shared)
     except Exception as exc:
-        status = "partial" if written else "failed"
+        status = "partial" if written or shared else "failed"
         message += f"，中国理财网目录查询失败：{exc}"
         if retries is not None and is_request_timeout(exc):
             defer_schroder_catalog(retries, products, shared)
@@ -660,7 +682,8 @@ def merge_schroder_history(item: dict, code: str, disclosed: dict, source: str) 
         holding = item.get("holdingDays")
     if holding is None or holding > MAX_HOLDING_DAYS:
         return None
-    merged = {**item, **{key: value for key, value in disclosed.items() if value not in (None, "")}}
+    merged = {**item, **{key: value for key, value in disclosed.items()
+                         if key not in ("wardTimedOut", "shareMetrics") and value not in (None, "")}}
     merged.update(id=item.get("id", f"schroder-{code}"), issuer=SchroderCollector.issuer,
                   productCode=code, fundCode=code, shareCode=code, holdingDays=holding,
                   shortName=merged["name"], source=source)
@@ -689,13 +712,20 @@ def retry_schroder_history(store: FinanceStore, code: str, clients: RetryClients
             save_bocom_tags(store.db_path.parent / BOCOM_TAG_CACHE, [tag])
     if disclosed.get("navTimedOut"):
         raise TimeoutError("交行分享页未收到净值")
-    if not disclosed.get("navHistory"):
+    if not (disclosed.get("navHistory") or disclosed.get("shareMetrics")):
+        if disclosed.get("wardTimedOut"):
+            raise TimeoutError("交行分享页未收到沃德信息")
         raise ValueError("没有返回净值记录")
     result = merge_schroder_history(item, code, disclosed, source)
     if result is None:
         return 0
     products[code], fetched = result
-    return save_schroder_catalog(store, list(products.values()), [fetched], history=True)
+    written = save_schroder_catalog(store, list(products.values()), [fetched], history=True)
+    if metrics := disclosed.get("shareMetrics"):
+        store.save_share_metrics(cache_key(fetched), metrics)
+    if disclosed.get("wardTimedOut"):
+        raise TimeoutError("交行分享页未收到沃德信息")
+    return written
 
 
 def defer_schroder_history(retries: TimeoutRetries, item: dict, code: str, *, official: bool) -> None:
@@ -735,7 +765,7 @@ def update_schroder_history(
             }
             codes = set(SCHRODER_KNOWN_SHARES) | {item["shareCode"] for item in products.values() if item.get("shareCode")}
             fetched = []
-            fallback_count = 0
+            fallback_count = performance_count = 0
             failures = []
             deferred = 0
             for code in sorted(codes):
@@ -748,7 +778,10 @@ def update_schroder_history(
                         save_bocom_tags(store.db_path.parent / BOCOM_TAG_CACHE, [tag])
                     if disclosed.get("navTimedOut"):
                         raise TimeoutError("交行分享页未收到净值")
-                    if not disclosed.get("navHistory"):
+                    if retries is not None and disclosed.get("wardTimedOut"):
+                        defer_schroder_history(retries, item, code, official=False)
+                        timed_out = True
+                    if not (disclosed.get("navHistory") or disclosed.get("shareMetrics")):
                         raise ValueError("交行分享页没有净值记录")
                 except Exception as share_error:
                     if retries is not None and is_request_timeout(share_error):
@@ -782,6 +815,9 @@ def update_schroder_history(
                     if result is None:
                         continue
                     products[code], saved = result
+                    if metrics := disclosed.get("shareMetrics"):
+                        store.save_share_metrics(cache_key(saved), metrics)
+                        performance_count += 1
                     fetched.append(saved)
                     fallback_count += source == "中国理财网"
                 except Exception as exc:
@@ -791,6 +827,8 @@ def update_schroder_history(
                 raise RuntimeError("没有可导入的施罗德产品")
             history_written = save_schroder_catalog(store, list(products.values()), fetched, history=True) if products else 0
             message = f"产品 {len(products)} 个，本次更新 {len(fetched)} 个（中国理财网补拉 {fallback_count} 个），净值 {history_written} 条"
+            if performance_count:
+                message += f"，分享页业绩 {performance_count} 个"
             if failures:
                 message += f"，未取得 {len(failures)} 个份额"
             if deferred:

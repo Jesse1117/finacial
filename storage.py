@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS nav_cache_meta (
   full_failure_message TEXT,
   last_accessed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS share_metrics (
+  cache_key TEXT PRIMARY KEY,
+  performance_date TEXT NOT NULL,
+  income_per_ten_thousand REAL,
+  annualized_7d REAL
+);
 CREATE TABLE IF NOT EXISTS quota_monitors (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   product_key TEXT NOT NULL UNIQUE,
@@ -171,6 +177,7 @@ class FinanceStore:
             cache_targets = [(key,) for key in cache_keys - retained_keys - surviving_keys]
             db.executemany("DELETE FROM nav_cache WHERE cache_key = ?", cache_targets)
             db.executemany("DELETE FROM nav_cache_meta WHERE cache_key = ?", cache_targets)
+            db.executemany("DELETE FROM share_metrics WHERE cache_key = ?", cache_targets)
         return deleted
 
     def import_products(self, products: list[dict], source: str = "导入文件") -> int:
@@ -282,8 +289,36 @@ class FinanceStore:
                     (cache_key, issuer, fund_code, now, now),
                 )
                 self._insert_nav(db, product_code, nav, nav.get("source") or f"{issuer}每日净值", now)
+                db.execute("DELETE FROM share_metrics WHERE cache_key = ? AND performance_date <= ?", (cache_key, nav_date))
                 written += 1
         return written
+
+    def save_share_metrics(self, cache_key: str, metrics: dict) -> None:
+        with closing(self.connect()) as db, db:
+            db.execute(
+                """INSERT INTO share_metrics VALUES (?, ?, ?, ?)
+                   ON CONFLICT(cache_key) DO UPDATE SET
+                   performance_date=excluded.performance_date,
+                   income_per_ten_thousand=excluded.income_per_ten_thousand,
+                   annualized_7d=excluded.annualized_7d
+                   WHERE excluded.performance_date >= share_metrics.performance_date""",
+                (cache_key, metrics["date"], metrics.get("incomePerTenThousand"), metrics.get("annualized7d")),
+            )
+
+    def share_metrics_map(self, cache_keys: set[str]) -> dict[str, dict]:
+        keys = list(cache_keys)
+        metrics = {}
+        with closing(self.connect()) as db:
+            for start in range(0, len(keys), 500):
+                batch = keys[start:start + 500]
+                placeholders = ", ".join("?" for _ in batch)
+                for row in db.execute(f"SELECT * FROM share_metrics WHERE cache_key IN ({placeholders})", batch):
+                    metrics[row["cache_key"]] = {
+                        "date": row["performance_date"],
+                        "incomePerTenThousand": row["income_per_ten_thousand"],
+                        "annualized7d": row["annualized_7d"],
+                    }
+        return metrics
 
     def latest_cache_map(self, cache_keys: set[str] | None = None) -> dict[str, dict]:
         if cache_keys is not None and not cache_keys:
@@ -428,12 +463,15 @@ class FinanceStore:
     def cache_history(
         self, cache_key: str, issuer: str, fund_code: str, history: list[dict], full: bool = False,
         *, product_code: str | None = None, source: str = "官网净值", mark_full: bool = True,
+        replace_share_metrics: bool = False,
     ) -> None:
         if not history:
             return
         now = datetime.now().isoformat(timespec="seconds")
         values = history if full else history[-1:]
         with closing(self.connect()) as db, db:
+            if replace_share_metrics:
+                db.execute("DELETE FROM share_metrics WHERE cache_key = ?", (cache_key,))
             for nav in values:
                 nav_date = normalize_nav_date(nav.get("date"))
                 unit_nav = nav.get("unitNav")
