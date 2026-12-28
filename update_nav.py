@@ -496,7 +496,12 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
         (PuYinCollector(), PUYIN_SYNC_DELAY),
     ]
     for collector, delay in collectors:
-        issuer_products = {cache_key(item): item for item in products if item.get("issuer") == collector.issuer}
+        is_puyin = isinstance(collector, PuYinCollector)
+        issuer_products = {
+            cache_key(item): item for item in products
+            if item.get("issuer") == collector.issuer
+            and (not is_puyin or bocom_share_register_code(item, jiaoyin))
+        }
         if not issuer_products:
             continue
         run_name = f"{collector.issuer}每日净值"
@@ -511,7 +516,6 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
             if len(completed) == len(issuer_products):
                 batches = ()
             else:
-                is_puyin = isinstance(collector, PuYinCollector)
                 stage = f"{collector.issuer} 官网最新净值"
                 print(f"[nav-progress] {stage} 开始查询，待核对 {len(issuer_products) - len(completed)} 个产品", flush=True)
                 progress = partial(report_progress, stage, "批" if is_puyin else "页")
@@ -536,13 +540,13 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
                 written += store.cache_latest_batch(records)
                 completed.update(record[0] for record in records)
         except Exception as exc:
-            if retries is not None and not isinstance(collector, PuYinCollector) and is_request_timeout(exc):
+            if retries is not None and not is_puyin and is_request_timeout(exc):
                 note_page_timeout(collector.issuer, timed_out_pages, 1, exc)
             else:
                 error = exc
                 success = False
         finally:
-            if isinstance(collector, PuYinCollector):
+            if is_puyin:
                 collector.close()
         if timed_out_pages and retries is not None:
             for key, product in issuer_products.items():
