@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -627,11 +628,17 @@ class PuYinCollector(BaseCollector):
         return history[-1:] if history else []
 
     def collect_latest(self, request_delay: float = 0.3, progress=None, products: list[dict] | None = None) -> list[dict]:
-        """按产品代码分批查询净值，避免只命中官网最新记录流的前几页。"""
+        """收集全部批次的最新净值。"""
+        return [nav for batch in self.iter_latest_batches(request_delay, progress, products) for nav in batch]
+
+    def iter_latest_batches(
+        self, request_delay: float = 0.3, progress=None, products: list[dict] | None = None,
+    ) -> Iterator[list[dict]]:
+        """每批查完就交给调用方，恢复迭代后再等待并请求下一批。"""
         targets = self.collect() if products is None else [
             item for item in products if item.get("holdingDays", 0) <= MAX_HOLDING_DAYS
         ]
-        matched: dict[str, tuple[str, dict]] = {}
+        seen = set()
         batch_size = 50
         batches = [targets[index:index + batch_size] for index in range(0, len(targets), batch_size)]
         for batch_index, batch in enumerate(batches, start=1):
@@ -654,21 +661,23 @@ class PuYinCollector(BaseCollector):
             searchword = "(" + " or ".join(terms) + ")"
             response = self._fetch_json(self._payload(1008, 1, 20000, searchword))
             rows = response.get("data", {}).get("content", []) or []
+            matched = []
             # 官网接口按净值日期倒序返回；每个 share/registration 首次出现的记录就是最新值。
             for row in rows:
                 share_code = str(row.get("subShareCode") or "")
                 registration = str(row.get("prodRegCode") or "")
                 item = by_share.get(share_code) or by_registration.get(registration)
                 match_code = share_code if share_code in by_share else registration
-                if item and match_code not in matched:
+                if item and match_code not in seen:
                     values = self._to_history([row])
                     if values:
-                        matched[match_code] = (str(item.get("fundCode")), values[-1])
+                        seen.add(match_code)
+                        matched.append({"fundCode": str(item.get("fundCode")), **values[-1]})
             if progress:
-                progress(batch_index, len(batches), len(matched))
+                progress(batch_index, len(batches), len(seen))
+            yield matched
             if request_delay > 0 and batch_index < len(batches):
                 time.sleep(request_delay)
-        return [{"fundCode": fund_code, **nav} for fund_code, nav in matched.values()]
 
 
 class ChinaWealthVerificationRequired(RuntimeError):

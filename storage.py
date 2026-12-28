@@ -261,7 +261,7 @@ class FinanceStore:
             return 0
         now = datetime.now().isoformat(timespec="seconds")
         written = 0
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             for cache_key, issuer, product_code, fund_code, nav in records:
                 nav_date = normalize_nav_date(nav.get("date"))
                 unit_nav = nav.get("unitNav")

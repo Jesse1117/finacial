@@ -263,9 +263,11 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
         if not issuer_products:
             continue
         run_name = f"{collector.issuer}每日净值"
+        from_share = shared.get(collector.issuer, set())
+        written = len(from_share)
+        batches_written = 0
         try:
             fallback_error = None
-            from_share = shared.get(collector.issuer, set())
             if isinstance(collector, JiaoYinCollector):
                 latest = []
                 if len(from_share) < len(issuer_products):
@@ -274,17 +276,20 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
                         latest = [nav for nav in official if f"{collector.issuer}:{nav.get('fundCode')}" not in from_share]
                     except Exception as exc:
                         fallback_error = exc
+                batches = (latest,)
             elif isinstance(collector, PuYinCollector):
-                latest = collector.collect_latest(request_delay=delay, products=list(issuer_products.values()))
+                batches = collector.iter_latest_batches(request_delay=delay, products=list(issuer_products.values()))
             else:
-                latest = collector.collect_latest(request_delay=delay)
-            records = []
-            for nav in latest:
-                product = issuer_products.get(f"{collector.issuer}:{nav.get('fundCode')}")
-                if product:
-                    code = product.get("productCode") or product["fundCode"]
-                    records.append((cache_key(product), collector.issuer, code, product.get("fundCode") or code, nav))
-            written = len(from_share) + store.cache_latest_batch(records)
+                batches = (collector.collect_latest(request_delay=delay),)
+            for latest in batches:
+                records = []
+                for nav in latest:
+                    product = issuer_products.get(f"{collector.issuer}:{nav.get('fundCode')}")
+                    if product:
+                        code = product.get("productCode") or product["fundCode"]
+                        records.append((cache_key(product), collector.issuer, code, product.get("fundCode") or code, nav))
+                written += store.cache_latest_batch(records)
+                batches_written += 1
             message = f"最新净值写入 {written} 条"
             status = "success"
             if isinstance(collector, JiaoYinCollector):
@@ -297,8 +302,12 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
             print(f"[nav-update] {collector.issuer} {message}", flush=True)
         except Exception as exc:
             success = False
-            store.record_run(run_name, "failed", str(exc))
-            print(f"[nav-update] {collector.issuer} 最新净值更新失败：{exc}", flush=True)
+            status = "partial" if written else "failed"
+            message = f"已写入 {written} 条，更新失败：{exc}"
+            if isinstance(collector, PuYinCollector):
+                message = f"已完成 {batches_written} 批，{message}"
+            store.record_run(run_name, status, message, written)
+            print(f"[nav-update] {collector.issuer} {message}", flush=True)
         finally:
             if isinstance(collector, PuYinCollector):
                 collector.close()
