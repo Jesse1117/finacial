@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import date, datetime
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -23,6 +23,21 @@ from storage import MAX_HOLDING_DAYS, normalize_puyin_risk
 USER_AGENT = "FinanceRadar/0.1 (personal research tool)"
 JIAOYIN_REFERER = "https://www.bocommwm.com/BankCommSite/shtml/jylc/cn/2503328/2503403/list.shtml?channelId=2503328"
 REQUEST_TIMEOUT = 12
+
+
+def is_request_timeout(exc: Exception) -> bool:
+    if isinstance(exc, HTTPError):
+        return exc.code in (408, 504)
+    if isinstance(exc, URLError) and isinstance(exc.reason, Exception):
+        return is_request_timeout(exc.reason)
+    if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
+        return True
+    if exc.__cause__ is not None and is_request_timeout(exc.__cause__):
+        return True
+    message = str(exc).lower()
+    if isinstance(exc, URLError):
+        return "timed out" in message
+    return any(marker in message for marker in ("timeouterror: signal timed out", "net::err_timed_out", "net::err_connection_timed_out"))
 
 
 @dataclass
@@ -252,9 +267,13 @@ class JiaoYinCollector(BaseCollector):
             })
         return products
 
-    def _query_cards(self, limit: int, keyword: str, request_delay: float = 0.0, progress=None) -> list[dict]:
+    def _query_cards(self, limit: int, keyword: str) -> list[dict]:
+        return [card for batch in self._iter_card_batches(limit, keyword) for card in batch]
+
+    def _iter_card_batches(
+        self, limit: int, keyword: str, request_delay: float = 0.0, progress=None, *, on_timeout=None,
+    ) -> Iterator[list[dict]]:
         page_size = 15
-        cards = []
         seen = set()
         params = {
             "pageStart": 1,
@@ -265,7 +284,7 @@ class JiaoYinCollector(BaseCollector):
         }
         count = post_jiaoyin("queryJylcProductInfoCount.do", params).get("result", 0) or 0
         if not count:
-            return []
+            return
         page_count = (count + page_size - 1) // page_size
         if limit > 0:
             page_count = min(page_count, (limit + page_size - 1) // page_size)
@@ -280,9 +299,16 @@ class JiaoYinCollector(BaseCollector):
                 "keyWord": keyword,
                 "asc": None,
             }
-            rows = post_jiaoyin("queryJylcProductInfo.do", params).get("result", []) or []
+            try:
+                rows = post_jiaoyin("queryJylcProductInfo.do", params).get("result", []) or []
+            except Exception as exc:
+                if on_timeout is None or not is_request_timeout(exc):
+                    raise
+                on_timeout(page_index, exc)
+                continue
             if progress:
-                progress(page_index, page_count, len(cards) + len(rows))
+                progress(page_index, page_count, len(seen) + len(rows))
+            cards = []
             for row in rows:
                 fund_code = str(row.get("c_fundcode") or "").strip()
                 if not fund_code or fund_code in seen:
@@ -294,15 +320,28 @@ class JiaoYinCollector(BaseCollector):
                     "sourceUrl": f"https://www.bocommwm.com/BankCommSite/shtml/jylc/cn/2503328/2503403/list.shtml?channelId=2503328&c_fundcode={fund_code}",
                     "listRow": row,
                 })
-                if limit > 0 and len(cards) >= limit:
-                    return cards
+                if limit > 0 and len(seen) >= limit:
+                    yield cards
+                    return
+            yield cards
             if len(rows) < page_size:
                 break
-        return cards
 
     def collect_latest(self, request_delay: float = 0.35, progress=None) -> list[dict]:
         """按产品目录接口获取最新净值，不请求逐产品详情或历史。"""
-        cards = self._query_cards(0, "", request_delay=request_delay, progress=progress)
+        return [nav for batch in self.iter_latest_batches(request_delay, progress) for nav in batch]
+
+    def iter_latest_batches(self, request_delay: float, progress=None, *, on_timeout=None) -> Iterator[list[dict]]:
+        for cards in self._iter_card_batches(0, "", request_delay, progress, on_timeout=on_timeout):
+            yield self._latest_from_cards(cards)
+
+    def latest_for_product(self, product: dict) -> list[dict]:
+        code = str(product.get("fundCode") or product["productCode"])
+        cards = self._query_cards(0, code)
+        return self._latest_from_cards([card for card in cards if card["fundCode"] == code])
+
+    @staticmethod
+    def _latest_from_cards(cards: list[dict]) -> list[dict]:
         now = datetime.now().isoformat(timespec="seconds")
         latest = []
         for card in cards:
@@ -375,26 +414,50 @@ class ZhongYinCollector(BaseCollector):
 
     def collect_latest(self, request_delay: float = 0.8, progress=None) -> list[dict]:
         """分页获取产品列表中的最新净值，不请求逐产品历史。"""
-        page_size = 100
-        payload = {
-            "style": "", "timeLimit": "", "riskLevel": "", "currency": "", "productTypeName": "",
-            "productClass": [5], "investorRange": "/151/183", "productKeyword": "", "pageNo": 1, "pageSize": page_size,
-        }
+        return [nav for batch in self.iter_latest_batches(request_delay, progress) for nav in batch]
+
+    def iter_latest_batches(self, request_delay: float, progress=None, *, on_timeout=None) -> Iterator[list[dict]]:
+        payload = self._list_payload()
+        page_size = payload["pageSize"]
         first = fetch_json(self.api_url, payload)
         data = first.get("data", {})
         total = int(data.get("total") or 0)
         page_count = (total + page_size - 1) // page_size
         rows = list(data.get("rows", []) or [])
+        seen = len(rows)
         if progress:
-            progress(1, page_count, len(rows))
+            progress(1, page_count, seen)
+        yield self._latest_from_rows(rows)
         for page_no in range(2, page_count + 1):
             if request_delay > 0:
                 time.sleep(request_delay)
             payload["pageNo"] = page_no
-            page_rows = fetch_json(self.api_url, payload).get("data", {}).get("rows", []) or []
-            rows.extend(page_rows)
+            try:
+                rows = fetch_json(self.api_url, payload).get("data", {}).get("rows", []) or []
+            except Exception as exc:
+                if on_timeout is None or not is_request_timeout(exc):
+                    raise
+                on_timeout(page_no, exc)
+                continue
+            seen += len(rows)
             if progress:
-                progress(page_no, page_count, len(rows))
+                progress(page_no, page_count, seen)
+            yield self._latest_from_rows(rows)
+
+    @staticmethod
+    def _list_payload(keyword: str = "") -> dict:
+        return {
+            "style": "", "timeLimit": "", "riskLevel": "", "currency": "", "productTypeName": "",
+            "productClass": [5], "investorRange": "/151/183", "productKeyword": keyword, "pageNo": 1, "pageSize": 100,
+        }
+
+    def latest_for_product(self, product: dict) -> list[dict]:
+        code = str(product.get("fundCode") or product["productCode"])
+        data = fetch_json(self.api_url, self._list_payload(code)).get("data", {})
+        return self._latest_from_rows([row for row in data.get("rows") or [] if str(row.get("productCode")) == code])
+
+    @staticmethod
+    def _latest_from_rows(rows: list[dict]) -> list[dict]:
         now = datetime.now().isoformat(timespec="seconds")
         return [
             {
@@ -410,11 +473,8 @@ class ZhongYinCollector(BaseCollector):
         ]
 
     def collect(self, limit: int = 0) -> list[dict]:
-        page_size = 100
-        payload = {
-            "style": "", "timeLimit": "", "riskLevel": "", "currency": "", "productTypeName": "",
-            "productClass": [5], "investorRange": "/151/183", "productKeyword": "", "pageNo": 1, "pageSize": page_size,
-        }
+        payload = self._list_payload()
+        page_size = payload["pageSize"]
         first = fetch_json(self.api_url, payload)
         data = first.get("data", {})
         total = int(data.get("total") or 0)
@@ -503,8 +563,10 @@ class PuYinCollector(BaseCollector):
                 resources.callback(browser.close)
                 page = browser.new_page()
                 response = page.goto(self.source, wait_until="domcontentloaded", timeout=30_000)
-                if response is None or not response.ok:
-                    raise RuntimeError(f"浦银官网查询页加载失败：{response.status if response else '无响应'}")
+                if response is None:
+                    raise RuntimeError("浦银官网查询页无响应")
+                if not response.ok:
+                    raise HTTPError(self.source, response.status, "浦银官网查询页加载失败", {}, None)
                 self._page = page
                 self._resources = resources.pop_all()
 
@@ -632,7 +694,7 @@ class PuYinCollector(BaseCollector):
         return [nav for batch in self.iter_latest_batches(request_delay, progress, products) for nav in batch]
 
     def iter_latest_batches(
-        self, request_delay: float = 0.3, progress=None, products: list[dict] | None = None,
+        self, request_delay: float = 0.3, progress=None, products: list[dict] | None = None, *, on_timeout=None,
     ) -> Iterator[list[dict]]:
         """每批查完就交给调用方，恢复迭代后再等待并请求下一批。"""
         targets = self.collect() if products is None else [
@@ -659,7 +721,15 @@ class PuYinCollector(BaseCollector):
             if not terms:
                 continue
             searchword = "(" + " or ".join(terms) + ")"
-            response = self._fetch_json(self._payload(1008, 1, 20000, searchword))
+            try:
+                response = self._fetch_json(self._payload(1008, 1, 20000, searchword))
+            except Exception as exc:
+                if on_timeout is None or not is_request_timeout(exc):
+                    raise
+                on_timeout(batch, exc)
+                if request_delay > 0 and batch_index < len(batches):
+                    time.sleep(request_delay)
+                continue
             rows = response.get("data", {}).get("content", []) or []
             matched = []
             # 官网接口按净值日期倒序返回；每个 share/registration 首次出现的记录就是最新值。
@@ -821,7 +891,7 @@ class BocomShareBrowser(BaseCollector):
             page.on("response", watch_response)
             response = page.goto(url, wait_until="domcontentloaded")
             if response and not response.ok:
-                raise RuntimeError(f"交行分享页返回 HTTP {response.status}")
+                raise HTTPError(url, response.status, "交行分享页查询失败", {}, None)
             nav_tab = page.get_by_role("button", name=re.compile(r"历史净值tab$")).or_(
                 page.get_by_text("历史净值", exact=True)
             ).filter(visible=True).first
@@ -849,7 +919,7 @@ class BocomShareBrowser(BaseCollector):
                     timeout=20_000,
                 ).json_value()
             except PlaywrightTimeout:
-                raise RuntimeError("交行分享页 20 秒内未确认产品份额") from None
+                raise TimeoutError("交行分享页 20 秒内未确认产品份额") from None
             if state == "unavailable":
                 raise ValueError(f"交行分享页暂未提供产品份额 {code}")
             lines = [line.strip() for line in page.locator("body").inner_text().splitlines() if line.strip()]
@@ -887,7 +957,9 @@ class BocomShareBrowser(BaseCollector):
                     except PlaywrightTimeout:
                         history = observed_history()
                         if not history and not tags:
-                            raise RuntimeError(f"交行分享页未收到份额 {code} 的净值响应") from None
+                            raise TimeoutError(f"交行分享页未收到份额 {code} 的净值响应") from None
+                        if not history:
+                            return {"bocomTags": tags, "navHistory": [], "navTimedOut": True}
                     else:
                         history = observed_history()
                 return {"bocomTags": tags, "navHistory": history}
@@ -913,6 +985,7 @@ class BocomShareBrowser(BaseCollector):
                     if annual:
                         published = {"date": normalize_date(period[2]), "value": float(annual[1]) / 100}
             history = []
+            nav_timed_out = False
             if not response_rows:
                 try:
                     nav_tab.click()
@@ -927,11 +1000,13 @@ class BocomShareBrowser(BaseCollector):
                     response_rows = observed_history()
                     if not tags and not response_rows:
                         raise
+                    nav_timed_out = not response_rows
                 else:
                     response_rows = observed_history()
             if latest_only:
                 recent = response_rows[-1:] or sorted(history, key=lambda row: row["date"])[-1:]
-                return {"bocomTags": tags, "navHistory": recent, "responseNavHistory": response_rows}
+                return {"bocomTags": tags, "navHistory": recent, "responseNavHistory": response_rows,
+                        "navTimedOut": nav_timed_out}
             disclosed = {
                 "name": name, "holdingDays": holding, "riskLevel": f"R{risk[1]}" if risk else "",
                 "inceptionDate": inception, "publishedInceptionReturn": published,
@@ -939,6 +1014,8 @@ class BocomShareBrowser(BaseCollector):
             }
             if tags:
                 disclosed["bocomTags"] = tags
+            if nav_timed_out:
+                disclosed["navTimedOut"] = True
             return disclosed
 
 
@@ -1000,7 +1077,9 @@ class SchroderCollector(BocomShareBrowser):
         with ExitStack() as resources:
             page = self._new_page()
             resources.callback(page.close)
-            page.goto(self.source, wait_until="domcontentloaded")
+            response = page.goto(self.source, wait_until="domcontentloaded")
+            if response and not response.ok:
+                raise HTTPError(self.source, response.status, "中国理财网目录查询失败", {}, None)
             table = page.locator(".el-table").filter(has=page.locator(".table-column-click"))
             rows = table.locator("tbody tr")
             self._wait_for_data(page, rows.first)
@@ -1050,9 +1129,10 @@ class SchroderCollector(BocomShareBrowser):
         with ExitStack() as resources:
             page = self._new_page()
             resources.callback(page.close)
-            response = page.goto(f"{self.detail_url}?prodRegCode={registration}", wait_until="domcontentloaded")
+            url = f"{self.detail_url}?prodRegCode={registration}"
+            response = page.goto(url, wait_until="domcontentloaded")
             if response and not response.ok:
-                raise RuntimeError(f"中国理财网返回 HTTP {response.status}")
+                raise HTTPError(url, response.status, "中国理财网详情查询失败", {}, None)
             nav_header = page.get_by_role("columnheader", name=re.compile(r"^份额累计净值\s*\("))
             table = page.locator(".el-table").filter(has=nav_header)
             self._wait_for_data(page, table)
@@ -1068,7 +1148,7 @@ class SchroderCollector(BocomShareBrowser):
                     option.click()
                 nav_response = result.value
                 if not nav_response.ok:
-                    raise RuntimeError(f"中国理财网净值查询返回 HTTP {nav_response.status}")
+                    raise HTTPError(nav_response.url, nav_response.status, "中国理财网净值查询失败", {}, None)
                 nav_response.finished()
                 # Give the page a render cycle after the selected share's request completes.
                 page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
