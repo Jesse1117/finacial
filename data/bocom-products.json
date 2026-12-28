@@ -1,7 +1,17 @@
 [
   {
+    "issuer": "交银理财",
+    "fundCode": "5811226091",
+    "bocomTags": ["沃德优选"]
+  },
+  {
     "issuer": "浦银理财",
     "fundCode": "2501240091",
     "bocomTags": ["沃德优选"]
+  },
+  {
+    "issuer": "浦银理财",
+    "fundCode": "2501260141",
+    "bocomShareRegisterCode": "66"
   }
 ]

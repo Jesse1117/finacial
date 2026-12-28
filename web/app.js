@@ -61,6 +61,12 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>'"]/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;",'"':"&quot;"}[char]));
 }
 
+function wardBadge(item) {
+  return item.bocomTags?.includes("沃德优选")
+    ? '<span class="ward-badge" role="img" aria-label="沃德优选" title="沃德优选">沃</span>'
+    : "";
+}
+
 function closeProductCodeMenu(restoreFocus = false) {
   if (!productCodeTrigger) return;
   const trigger = productCodeTrigger;
@@ -147,7 +153,7 @@ function renderRows(items) {
   $("empty").hidden = items.length > 0;
   $("product-rows").innerHTML = items.map((item) => `
     <tr>
-      <td><div class="product-name">${escapeHtml(item.name)}</div><div class="product-code">${escapeHtml(item.productCode)}</div></td>
+      <td><div class="product-name-row"><div class="product-name">${escapeHtml(item.name)}</div>${wardBadge(item)}</div><div class="product-code">${escapeHtml(item.productCode)}</div></td>
       <td>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
       <td><span class="risk-pill">${escapeHtml(item.riskLevel)}</span></td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
@@ -174,7 +180,10 @@ function appendMobileRows(items) {
     const codeMenuButton = productCode ? `<button type="button" class="product-code-toggle" aria-label="产品代码操作" aria-controls="product-code-menu" aria-expanded="false">⋯</button>` : "";
     rows.push(`<tr data-id="${escapeHtml(item.id)}">
       <th scope="row">
-        <button type="button" class="mobile-product-name" aria-haspopup="dialog">${escapeHtml(item.name)}</button>
+        <div class="product-name-row">
+          <button type="button" class="mobile-product-name" aria-haspopup="dialog">${escapeHtml(item.name)}</button>
+          ${wardBadge(item)}
+        </div>
         <div class="mobile-product-actions"><span class="product-code">${productCode}</span>${codeMenuButton}</div>
       </th>
       <td class="mobile-return ${item.annualized7d < 0 ? "negative" : ""}">${formatPercent(item.annualized7d)}</td>

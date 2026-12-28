@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 from auth import AuthStore, RegistrationUnavailable, SessionStore
 from collectors import NingBoCollector
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_nav_date
-from update_nav import BOCOM_CATALOG, SCHRODER_CATALOG, SCHRODER_SEED_CATALOG, cache_key, read_products as read_nav_products, refresh_all_latest
+from update_nav import BOCOM_CATALOG, BOCOM_TAG_CACHE, SCHRODER_CATALOG, SCHRODER_SEED_CATALOG, cache_key, read_products as read_nav_products, refresh_all_latest
 
 
 RESOURCE_DIR = Path(__file__).resolve().parent
@@ -239,7 +239,8 @@ def add_since_inception_returns(items: list[dict]) -> list[dict]:
 def product_data_revision() -> tuple:
     revisions = []
     paths = (DATA_FILE, DISCOVERED_PRODUCTS_FILE, DB_FILE.parent / SCHRODER_SEED_CATALOG,
-             DB_FILE.parent / SCHRODER_CATALOG, DB_FILE.parent / BOCOM_CATALOG, DB_FILE, DB_FILE.with_name(DB_FILE.name + "-wal"))
+             DB_FILE.parent / SCHRODER_CATALOG, DB_FILE.parent / BOCOM_CATALOG,
+             DB_FILE.parent / BOCOM_TAG_CACHE, DB_FILE, DB_FILE.with_name(DB_FILE.name + "-wal"))
     for path in paths:
         try:
             stat = path.stat()
@@ -364,7 +365,9 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
     values = [(sort_value(item), item) for item in enriched]
     available = [(value, item) for value, item in values if value is not None]
     available.sort(key=lambda pair: pair[0], reverse=order != "asc")
-    return [item for _, item in available] + [item for value, item in values if value is None]
+    ordered = [item for _, item in available] + [item for value, item in values if value is None]
+    ordered.sort(key=lambda item: "沃德优选" not in (item.get("bocomTags") or []))
+    return ordered
 
 
 def daily_sync_loop() -> None:

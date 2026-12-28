@@ -281,7 +281,7 @@ class FinanceStore:
                        latest_fetched_at=excluded.latest_fetched_at,last_accessed_at=excluded.last_accessed_at""",
                     (cache_key, issuer, fund_code, now, now),
                 )
-                self._insert_nav(db, product_code, nav, f"{issuer}每日净值", now)
+                self._insert_nav(db, product_code, nav, nav.get("source") or f"{issuer}每日净值", now)
                 written += 1
         return written
 
@@ -427,7 +427,7 @@ class FinanceStore:
 
     def cache_history(
         self, cache_key: str, issuer: str, fund_code: str, history: list[dict], full: bool = False,
-        *, product_code: str | None = None, source: str = "官网净值",
+        *, product_code: str | None = None, source: str = "官网净值", mark_full: bool = True,
     ) -> None:
         if not history:
             return
@@ -456,7 +456,7 @@ class FinanceStore:
                    full_failed_at=CASE WHEN excluded.full_fetched_at IS NOT NULL THEN NULL ELSE nav_cache_meta.full_failed_at END,
                    full_failure_message=CASE WHEN excluded.full_fetched_at IS NOT NULL THEN NULL ELSE nav_cache_meta.full_failure_message END,
                    last_accessed_at=excluded.last_accessed_at""",
-                (cache_key, issuer, fund_code, now, now if full else None, None, None, now),
+                (cache_key, issuer, fund_code, now, now if full and mark_full else None, None, None, now),
             )
 
     def mark_full_failure(self, cache_key: str, issuer: str, fund_code: str, message: str) -> None:

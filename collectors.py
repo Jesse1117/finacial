@@ -10,9 +10,9 @@ import time
 import uuid
 from contextlib import ExitStack
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -198,10 +198,6 @@ class JiaoYinCollector(BaseCollector):
     def share_register_code(self, product: dict) -> str:
         default = os.getenv("FINANCE_JIAOYIN_SHARE_REGISTER_CODE", self.default_share_register_code)
         return str(product.get("bocomShareRegisterCode", default) or "").strip()
-
-    def share_history(self, product: dict, browser: BocomShareBrowser) -> list[dict]:
-        code = str(product.get("fundCode") or product["productCode"])
-        return browser.read_share(code, self.share_register_code(product), "交银理财有限责任公司")["navHistory"]
 
     def collect(self, limit: int = 20, keyword: str = "") -> list[dict]:
         """同步交银产品。
@@ -718,44 +714,177 @@ class BocomShareBrowser(BaseCollector):
             row["cumulativeNav"] = float(cumulative)
         return row
 
-    def read_share(self, code: str, register_code: str, issuer_label: str) -> dict:
-        """Read only the publicly rendered share page for this exact share code."""
+    @classmethod
+    def _response_nav_history(cls, payload: object) -> list[dict]:
+        """Find the net-value table disclosed in a PRDAFD0002 response."""
+        pending = [payload]
+        history = {}
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                rows = value.get("dataList")
+                if isinstance(rows, list) and "maxlength" in value and "maxBtnText" in value:
+                    for row in rows:
+                        if not isinstance(row, list) or len(row) != 4:
+                            continue
+                        change = str(row[3] or "").strip()
+                        if change not in ("", "-", "--", "—") and not re.fullmatch(r"[+-]?\d+(?:\.\d+)?%", change):
+                            continue
+                        nav = cls._nav(*(str(cell).strip() for cell in row[:3]))
+                        if not nav:
+                            continue
+                        try:
+                            date.fromisoformat(nav["date"])
+                        except ValueError:
+                            continue
+                        if change.endswith("%"):
+                            nav["dailyReturn"] = float(change[:-1]) / 100
+                        history.setdefault(nav["date"], nav)
+                else:
+                    pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
+        return [history[day] for day in sorted(history)]
+
+    @staticmethod
+    def _response_has_ward_banner(payload: object, code: str) -> bool:
+        """Match the banner observed on a confirmed Ward product's detail response."""
+        pending = [(payload, False)]
+        while pending:
+            value, matched = pending.pop()
+            if isinstance(value, list):
+                pending.extend((item, matched) for item in value)
+                continue
+            if not isinstance(value, dict):
+                continue
+            codes = {str(value[field]).strip() for field in ("prdCode", "productNo") if value.get(field)}
+            if codes and codes != {code}:
+                continue
+            matched = matched or bool(codes)
+            banner = value.get("brandHeaderImageInfo")
+            if (matched and isinstance(banner, dict) and str(banner.get("brandHeaderImageFlag")) == "4"
+                    and banner.get("brandHeaderImageText") == "优中选优、策略稳健、历史业绩亮眼"):
+                return True
+            pending.extend((item, matched) for item in value.values())
+        return False
+
+    def read_share(
+        self, code: str, register_code: str, issuer_label: str, *, include_nav: bool = True,
+        latest_only: bool = False, response_history: bool = False,
+    ) -> dict:
+        """Read one public share page and its own net-value response."""
+        from playwright.sync_api import Error as PlaywrightError
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
         with ExitStack() as resources:
             page = self._new_page()
             resources.callback(page.close)
             url = self.share_url + "?" + urlencode({"productNo": code, "registerCode": register_code, "channelShare": "wxhy"})
+            origin = urlsplit(url)
+            nav_responses = []
+            details = []
+
+            def is_share_response(response, filename):
+                target = urlsplit(response.url)
+                return (response.ok and response.request.resource_type in ("xhr", "fetch")
+                        and (target.scheme, target.netloc) == (origin.scheme, origin.netloc)
+                        and target.path.endswith("/" + filename))
+
+            def is_nav_response(response):
+                return is_share_response(response, "PRDAFD0002.ajax")
+
+            def watch_response(response):
+                if is_share_response(response, "PRDAFD0007.ajax"):
+                    details.append(response)
+                elif include_nav and is_nav_response(response):
+                    nav_responses.append(response)
+
+            def observed_history():
+                by_date = {}
+                for response in nav_responses:
+                    try:
+                        rows = self._response_nav_history(response.json())
+                    except (ValueError, PlaywrightError):
+                        continue
+                    by_date.update((nav["date"], nav) for nav in rows)
+                return [by_date[day] for day in sorted(by_date)]
+
+            page.on("response", watch_response)
             response = page.goto(url, wait_until="domcontentloaded")
             if response and not response.ok:
                 raise RuntimeError(f"交行分享页返回 HTTP {response.status}")
-            nav_tab = page.get_by_role("button", name=re.compile(r"历史净值tab$"))
+            nav_tab = page.get_by_role("button", name=re.compile(r"历史净值tab$")).or_(
+                page.get_by_text("历史净值", exact=True)
+            ).filter(visible=True).first
+            code_label = re.compile(rf"(?:[（(]\s*{re.escape(code)}\s*[）)]|^产品代码\s*[:：]\s*{re.escape(code)})$")
+            issuer_labels = [issuer_label, issuer_label + "有限公司", issuer_label + "有限责任公司"]
             try:
-                # The page can keep a transparent error dialog mounted before data loads.
+                # The error dialog can be mounted with zero opacity before the data loads.
                 state = page.wait_for_function(
-                    """() => {
+                    """({pattern, issuers}) => {
                         function shown(element) {
                             return element?.checkVisibility({
                                 opacityProperty: true, visibilityProperty: true
                             });
                         }
-                        const tabs = document.querySelectorAll('[aria-label$="历史净值tab"]');
-                        if (Array.from(tabs).some(shown)) return "nav";
+                        const lines = document.body.innerText.split('\\n').map(line => line.trim());
+                        const code = new RegExp(pattern);
+                        const hasIssuer = lines.some(line => issuers.includes(line)
+                            || (line.startsWith(issuers[0]) && line.endsWith("理财产品")));
+                        if (lines.some(line => code.test(line)) && hasIssuer) return "product";
                         const dialog = document.getElementById("dialogInnerDiv");
                         if (shown(dialog) && dialog.innerText.includes("产品太火爆了")) return "unavailable";
                         return false;
                     }""",
+                    arg={"pattern": code_label.pattern, "issuers": issuer_labels},
                     timeout=20_000,
                 ).json_value()
             except PlaywrightTimeout:
-                raise RuntimeError("交行分享页 20 秒内未显示历史净值或产品不可用提示") from None
+                raise RuntimeError("交行分享页 20 秒内未确认产品份额") from None
             if state == "unavailable":
                 raise ValueError(f"交行分享页暂未提供产品份额 {code}")
             lines = [line.strip() for line in page.locator("body").inner_text().splitlines() if line.strip()]
-            code_label = re.compile(rf"[（(]{re.escape(code)}[）)]$")
             label = next((line for line in lines if code_label.search(line)), "")
-            if not label or issuer_label not in lines:
+            if not label or not any(line in issuer_labels or (line.startswith(issuer_label) and line.endswith("理财产品"))
+                                    for line in lines):
                 raise ValueError(f"交行分享页未确认产品份额 {code}")
+            ward_label = page.get_by_text("沃德优选", exact=True).filter(visible=True)
+            has_ward_tag = any(label.evaluate(
+                """element => {
+                    for (let current = element; current; current = current.parentElement) {
+                        const style = getComputedStyle(current);
+                        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) < 0.01) return false;
+                    }
+                    return element.getClientRects().length > 0;
+                }"""
+            ) for label in ward_label.all())
+            if not has_ward_tag:
+                for response in reversed(details):
+                    try:
+                        has_ward_tag = self._response_has_ward_banner(response.json(), code)
+                    except (ValueError, PlaywrightError):
+                        continue
+                    if has_ward_tag:
+                        break
+            tags = ["沃德优选"] if has_ward_tag else []
+            if not include_nav:
+                return {"bocomTags": tags}
+            if response_history:
+                history = observed_history()
+                if not history:
+                    try:
+                        with page.expect_response(is_nav_response, timeout=20_000):
+                            nav_tab.click()
+                    except PlaywrightTimeout:
+                        history = observed_history()
+                        if not history and not tags:
+                            raise RuntimeError(f"交行分享页未收到份额 {code} 的净值响应") from None
+                    else:
+                        history = observed_history()
+                return {"bocomTags": tags, "navHistory": history}
+            response_rows = observed_history()
+            if latest_only and response_rows:
+                return {"bocomTags": tags, "navHistory": response_rows[-1:], "responseNavHistory": response_rows}
             name = lines[lines.index(label) + 1] if lines.index(label) + 1 < len(lines) else label
             if not name.startswith(issuer_label.removesuffix("有限公司")):
                 name = code_label.sub("", label).strip()
@@ -774,22 +903,34 @@ class BocomShareBrowser(BaseCollector):
                     inception = normalize_date(period[1])
                     if annual:
                         published = {"date": normalize_date(period[2]), "value": float(annual[1]) / 100}
-            nav_tab.click()
-            table = page.locator(".c-table:visible").filter(has=page.get_by_text("累计净值", exact=True))
-            rows = table.locator(".table-tr")
-            rows.first.wait_for()
             history = []
-            for row in rows.all():
-                cells = row.locator(".table-td").all_inner_texts()
-                if len(cells) >= 3 and (nav := self._nav(*(cell.strip() for cell in cells[:3]))):
-                    history.append(nav)
-            if not history:
-                raise ValueError(f"交行分享页未披露份额 {code} 的净值")
-            return {
+            if not response_rows:
+                try:
+                    nav_tab.click()
+                    table = page.locator(".c-table:visible, table:visible").filter(has=page.get_by_text("累计净值", exact=True))
+                    rows = table.locator(".table-tr:visible, tbody tr:visible")
+                    rows.filter(has_text=re.compile(r"\d{4}[/-]\d{2}[/-]\d{2}")).first.wait_for()
+                    for row in rows.all():
+                        cells = row.locator(".table-td, td").all_inner_texts()
+                        if len(cells) >= 3 and (nav := self._nav(*(cell.strip() for cell in cells[:3]))):
+                            history.append(nav)
+                except PlaywrightTimeout:
+                    response_rows = observed_history()
+                    if not tags and not response_rows:
+                        raise
+                else:
+                    response_rows = observed_history()
+            if latest_only:
+                recent = response_rows[-1:] or sorted(history, key=lambda row: row["date"])[-1:]
+                return {"bocomTags": tags, "navHistory": recent, "responseNavHistory": response_rows}
+            disclosed = {
                 "name": name, "holdingDays": holding, "riskLevel": f"R{risk[1]}" if risk else "",
                 "inceptionDate": inception, "publishedInceptionReturn": published,
-                "bank": "交通银行", "navSourceUrl": url, "navHistory": history,
+                "bank": "交通银行", "navSourceUrl": url, "navHistory": response_rows or history,
             }
+            if tags:
+                disclosed["bocomTags"] = tags
+            return disclosed
 
 
 class SchroderCollector(BocomShareBrowser):
@@ -799,8 +940,8 @@ class SchroderCollector(BocomShareBrowser):
     detail_url = "https://xinxipilu.chinawealth.com.cn/queryMenu/prodType/prodTypeDetail"
 
     def _wait_for_data(self, page, content) -> None:
-        verification = page.get_by_text("请完成安全验证", exact=True)
-        content.filter(visible=True).or_(verification.filter(visible=True)).first.wait_for()
+        verification = page.get_by_text("请完成安全验证", exact=True).filter(visible=True).first
+        content.filter(visible=True).or_(verification).first.wait_for()
         if verification.is_visible():
             if not self._interactive:
                 raise ChinaWealthVerificationRequired("中国理财网要求人工安全验证，可手动运行 --issuer schroder --interactive")
@@ -845,6 +986,8 @@ class SchroderCollector(BocomShareBrowser):
         }
 
     def collect(self) -> list[dict]:
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
         with ExitStack() as resources:
             page = self._new_page()
             resources.callback(page.close)
@@ -877,7 +1020,13 @@ class SchroderCollector(BocomShareBrowser):
                         has=page.get_by_text(str(seen + 1), exact=True),
                         has_not=page.get_by_text(batch[0][2], exact=True),
                     )
-                    self._wait_for_data(page, next_rows.first)
+                    try:
+                        self._wait_for_data(page, next_rows.first)
+                    except PlaywrightTimeout as exc:
+                        displayed = self._table_rows(table)
+                        if displayed and [row[2] for row in displayed] == [row[2] for row in batch]:
+                            raise RuntimeError(f"中国理财网施罗德目录换页后仍返回上一页的 {len(displayed)} 条产品") from exc
+                        raise
             if seen != total or not products:
                 raise RuntimeError("施罗德产品列表未完整读取")
             return list(products.values())
@@ -923,7 +1072,7 @@ class SchroderCollector(BocomShareBrowser):
             return history
 
     def share_data(self, code: str) -> dict:
-        return self.read_share(code, "JS", "施罗德交银理财有限公司")
+        return self.read_share(code, "JS", self.issuer)
 
 
 class NingBoCollector(BaseCollector):
