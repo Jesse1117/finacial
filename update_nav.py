@@ -9,19 +9,17 @@ import os
 import sys
 import time
 from contextlib import closing
-from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 
 from collectors import (
+    BocomShareBrowser,
     ChinaWealthVerificationRequired,
     JiaoYinCollector,
     PuYinCollector,
     SchroderCollector,
     ZhongYinCollector,
-    normalize_date,
-    post_jiaoyin,
 )
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_puyin_risk
 
@@ -33,6 +31,7 @@ else:
 
 HISTORY_FAILURE_COOLDOWN_HOURS = 30
 JIAOYIN_SYNC_DELAY = float(os.getenv("FINANCE_JIAOYIN_DELAY", "0.35"))
+JIAOYIN_SHARE_ERROR_LIMIT = 5
 ZHONGYIN_SYNC_DELAY = float(os.getenv("FINANCE_ZHONGYIN_DELAY", "0.8"))
 PUYIN_SYNC_DELAY = float(os.getenv("FINANCE_PUYIN_DELAY", "0.3"))
 JIAOYIN_HISTORY_DELAY = float(os.getenv("FINANCE_JIAOYIN_HISTORY_DELAY", "1.5"))
@@ -42,6 +41,7 @@ HISTORY_BACKFILL_BATCH = int(os.getenv("FINANCE_HISTORY_BACKFILL_BATCH", "50"))
 SCHRODER_CATALOG = "schroder-products.json"
 SCHRODER_SEED_CATALOG = "schroder-products.seed.json"
 SCHRODER_KNOWN_SHARES = ("182681017A", "182681061A", "182681082B")
+BOCOM_CATALOG = "bocom-products.json"
 
 
 def read_schroder_catalog(data_dir: Path) -> dict[str, dict]:
@@ -70,12 +70,21 @@ def read_products(data_dir: Path, *, include_long_holding: bool = False) -> list
     except FileNotFoundError:
         pass
     products.extend(read_schroder_catalog(data_dir).values())
+    try:
+        with (data_dir / BOCOM_CATALOG).open(encoding="utf-8") as handle:
+            bocom_products = {(item["issuer"], item["fundCode"]): item for item in json.load(handle)}
+    except FileNotFoundError:
+        bocom_products = {}
     # The discovery file is intentionally append-only from the UI's point of view,
     # but issuer/code pairs remain unique if a later lookup refreshes a record.
     unique = {}
     for product in products:
         code = str(product.get("productCode") or product.get("fundCode") or "").strip()
         if code:
+            bocom = bocom_products.get((product.get("issuer"), str(product.get("fundCode") or code)), {})
+            for field in ("bocomTags", "bocomShareRegisterCode"):
+                if field in bocom:
+                    product[field] = bocom[field]
             product["holdingDays"] = int(product.get("holdingDays") or product.get("holding_days") or 0)
             if product.get("issuer") == "浦银理财":
                 product["riskLevel"] = normalize_puyin_risk(product.get("riskLevel") or product.get("risk_level"))
@@ -96,22 +105,51 @@ def fetch_history(product: dict, collector: JiaoYinCollector | ZhongYinCollector
     issuer = product.get("issuer")
     fund_code = product.get("fundCode") or product.get("productCode")
     if issuer == "交银理财":
-        detail = post_jiaoyin("queryJylcProductDetail.do", {"c_fundcode": fund_code, "c_productcode": ""})
-        detail_product = detail.get("result", {}).get("jylcProductBo") or {}
-        registration = detail_product.get("c_productcode") or product.get("productCode") or fund_code
-        history = JiaoYinCollector._history(fund_code, registration)
-        if not history and detail_product.get("f_netvalue"):
-            history = [{
-                "date": normalize_date(detail_product.get("d_date") or detail_product.get("d_cdate")),
-                "unitNav": float(detail_product["f_netvalue"]),
-                "collectedAt": datetime.now().isoformat(timespec="seconds"),
-            }]
-        return history
+        return collector.official_history(product)
     if issuer == "中银理财":
         return ZhongYinCollector._history(fund_code)
     if issuer == "浦银理财":
         return collector._history(product)
     return product.get("navHistory", [])
+
+
+def update_jiaoyin_shares(
+    store: FinanceStore, collector: JiaoYinCollector, products: list[dict], delay: float,
+) -> dict[str, int]:
+    targets = [product for product in products if collector.share_register_code(product)]
+    if not targets:
+        return {}
+    updated = {}
+    consecutive_errors = 0
+    with closing(BocomShareBrowser()) as browser:
+        try:
+            browser.open()
+        except Exception as exc:
+            print(f"[nav-update] 交行分享页浏览器启动失败，交银改用官网：{exc}", flush=True)
+            return updated
+        for index, product in enumerate(targets):
+            if index and delay > 0:
+                time.sleep(delay)
+            code = product.get("productCode") or product["fundCode"]
+            fund_code = product.get("fundCode") or code
+            key = cache_key(product)
+            try:
+                history = collector.share_history(product, browser)
+                if not history:
+                    raise ValueError("分享页没有净值记录")
+            except Exception as exc:
+                print(f"[nav-update] 交银 {fund_code} 分享页查询失败，改用官网：{exc}", flush=True)
+                # Missing data for an individual product doesn't indicate an outage.
+                consecutive_errors = 0 if isinstance(exc, ValueError) else consecutive_errors + 1
+                if consecutive_errors >= JIAOYIN_SHARE_ERROR_LIMIT:
+                    print("[nav-update] 交行分享页连续请求失败，本轮剩余交银产品改用官网", flush=True)
+                    break
+                continue
+            consecutive_errors = 0
+            store.save_nav_history(code, history, "交通银行公开产品页")
+            store.cache_history(key, collector.issuer, fund_code, history, full=True)
+            updated[key] = len(history)
+    return updated
 
 
 def update_latest(store: FinanceStore, products: list[dict]) -> bool:
@@ -126,25 +164,32 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
     for collector, delay, history_delay in collectors:
         try:
             issuer_products = [item for item in products if item.get("issuer") == collector.issuer]
-            if isinstance(collector, PuYinCollector):
+            if not issuer_products:
+                continue
+            shared = {}
+            if isinstance(collector, JiaoYinCollector):
+                shared = update_jiaoyin_shares(store, collector, issuer_products, delay)
+                latest = collector.collect_latest(request_delay=delay) if len(shared) < len(issuer_products) else []
+            elif isinstance(collector, PuYinCollector):
                 latest = collector.collect_latest(request_delay=delay, products=issuer_products)
             else:
                 latest = collector.collect_latest(request_delay=delay)
             records = []
             for nav in latest:
                 product = by_key.get(f"{collector.issuer}:{nav.get('fundCode')}")
-                if product:
+                if product and cache_key(product) not in shared:
                     code = product.get("productCode") or product.get("fundCode", "")
                     records.append((cache_key(product), collector.issuer, code, product.get("fundCode") or code, nav))
-            written = store.cache_latest_batch(records)
-            history_written = 0
+            written = store.cache_latest_batch(records) + len(shared)
+            history_written = sum(shared.values())
             history_failed = False
             cooldown = store.issuer_cooldown(collector.issuer, HISTORY_FAILURE_COOLDOWN_HOURS)
             if not cooldown:
                 counts = store.history_counts(issuer_products)
                 targets = [
                     item for item in issuer_products
-                    if counts.get(cache_key(item), 0) < MIN_HISTORY_RECORDS
+                    if cache_key(item) not in shared
+                    and counts.get(cache_key(item), 0) < MIN_HISTORY_RECORDS
                     and not store.full_failure(cache_key(item), HISTORY_FAILURE_COOLDOWN_HOURS)
                 ][:HISTORY_BACKFILL_BATCH]
                 for index, product in enumerate(targets):
@@ -170,6 +215,8 @@ def update_latest(store: FinanceStore, products: list[dict]) -> bool:
                             store.mark_issuer_cooldown(collector.issuer, "历史接口返回 HTTP 403，暂停该机构历史请求")
                             break
             message = f"最新净值写入 {written} 条，历史补拉写入 {history_written} 条"
+            if isinstance(collector, JiaoYinCollector):
+                message += f"，交行分享页更新 {len(shared)} 个产品"
             status = "partial" if history_failed else "success"
             store.record_run(f"{collector.issuer}每日净值", status, message, written)
             print(f"[nav-update] {collector.issuer} {message}", flush=True)

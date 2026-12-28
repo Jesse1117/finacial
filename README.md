@@ -84,7 +84,9 @@ python auth.py add admin
 
 交银、中银和浦银的公开入口已经接入采集器。浦银官网原始接口返回的是产品母子记录，采集器按官网页面规则合并母子产品，并过滤停售和私募产品。浦银采集器按产品代码分批请求最新和历史净值。
 
-浦银和施罗德采集通过无头 Chromium 访问公开页面。Linux 部署时，使用服务使用的 Python 安装 Playwright，并以服务运行账号安装浏览器：
+交银理财的定时和手动净值更新默认使用渠道码 `JY`，优先读取交行 App 公开分享页的历史净值，以最新一条更新列表。分享页报错、超时或没有净值时，最新净值回退到交银理财官网，历史净值继续按批次从官网补拉。分享页连续 5 次请求异常时，本轮剩余交银产品改用官网。可通过 `FINANCE_JIAOYIN_SHARE_REGISTER_CODE` 修改默认渠道码，或在 `data/bocom-products.json` 按 `issuer` 和 `fundCode` 配置单个产品的 `bocomShareRegisterCode`。`bocomTags` 记录交行目录中按份额代码确认的「沃德优选」标签，并在产品详情显示。
+
+浦银、施罗德和交银分享页采集通过无头 Chromium 访问公开页面。Linux 部署时，使用服务使用的 Python 安装 Playwright，并以服务运行账号安装浏览器：
 
 ```bash
 python3 -m pip install -r requirements-puyin.txt
