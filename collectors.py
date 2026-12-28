@@ -8,12 +8,13 @@ import shutil
 import subprocess
 import time
 import uuid
+from collections import deque
 from collections.abc import Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import date, datetime
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 
@@ -756,13 +757,24 @@ class ChinaWealthVerificationRequired(RuntimeError):
 
 class BocomShareBrowser(BaseCollector):
     share_url = "https://mbank.95559.com.cn/mobs6/wm/WM1/NWM1001.html"
+    nav_route = "PRDAFD0002.ajax"
+    metrics_route = "PRDAFD0003.ajax"
+    detail_route = "PRDAFD0007.ajax"
+    share_form_fields = {
+        "bcm_channel", "cardDateLost", "category", "fivePointLost", "isNewJump", "isWap",
+        "method", "ninePageCode", "pageCode", "processCode", "servNm", "targetPageCode",
+    }
 
     def __init__(self, *, interactive: bool = False):
         self._resources = ExitStack()
         self._browser = None
         self._interactive = interactive
+        self._share_page = None
+        self._share_templates = {}
 
     def close(self) -> None:
+        self._share_page = None
+        self._share_templates.clear()
         self._browser = None
         self._resources.close()
 
@@ -910,8 +922,137 @@ class BocomShareBrowser(BaseCollector):
             pending.extend((item, matched) for item in value.values())
         return False
 
+    @staticmethod
+    def _share_product_codes(payload: dict) -> set[str]:
+        nodes = [payload]
+        codes = set()
+        while nodes:
+            node = nodes.pop()
+            if isinstance(node, dict):
+                codes.update(str(node[key]).strip() for key in ("prdCode", "productNo") if node.get(key))
+                nodes.extend(node.values())
+            elif isinstance(node, list):
+                nodes.extend(node)
+        return codes
+
+    def _read_reused_share(self, code: str, register_code: str, *, include_nav: bool, latest_only: bool) -> dict | None:
+        routes = [self.detail_route]
+        if include_nav:
+            routes.extend((self.nav_route, self.metrics_route))
+        if self._share_page.is_closed() or any(route not in self._share_templates for route in routes[:2]):
+            return None
+        requests = []
+        for route in routes:
+            if route in self._share_templates:
+                endpoint, fields = self._share_templates[route]
+                requests.append((route, endpoint, {**fields, "productNo": code, "registerCode": register_code}))
+        replies = self._share_page.evaluate(
+            """async requests => Promise.all(requests.map(async ([route, path, fields]) => {
+                try {
+                    const response = await fetch(path, {
+                        method: "POST",
+                        headers: {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "Accept": "application/json"},
+                        body: new URLSearchParams(fields),
+                        signal: AbortSignal.timeout(12000),
+                        redirect: "error"
+                    });
+                    const payload = response.ok ? await response.json() : null;
+                    return [route, response.status, payload];
+                } catch (error) {
+                    return [route, error.name === "TimeoutError" ? 408 : 0, null];
+                }
+            }))""", requests,
+        )
+        payloads = {}
+        for route, status, payload in replies:
+            if status in (401, 403, 429):
+                endpoint, _ = self._share_templates[route]
+                raise HTTPError(endpoint, status, "交行分享页拒绝查询", {}, None)
+            if status == 200 and isinstance(payload, dict) and isinstance(payload.get("RSP_BODY"), dict):
+                payloads[route] = payload
+
+        detail = payloads.get(self.detail_route)
+        if not detail or self._share_product_codes(detail) != {code}:
+            return None
+        tags = ["沃德优选"] if self._response_has_ward_banner(detail, code) else []
+        result = {"bocomTags": tags, "wardTimedOut": False}
+        if not include_nav:
+            return result
+        nav = payloads.get(self.nav_route)
+        if nav is None or self._share_product_codes(nav) - {code}:
+            return None
+        rows = self._response_nav_history(nav, code, legacy_table=True)
+        metrics = {}
+        if not rows:
+            performance = payloads.get(self.metrics_route)
+            if performance is None or self._share_product_codes(performance) - {code}:
+                return None
+            metrics = self._response_share_metrics(performance, code)
+            if not metrics:
+                return None
+        result.update(navHistory=rows[-1:] if latest_only else rows, shareMetrics=metrics, navTimedOut=False)
+        if latest_only:
+            result["responseNavHistory"] = rows
+        return result
+
     def read_share(
         self, code: str, register_code: str, issuer_label: str, *, include_nav: bool = True,
+        latest_only: bool = False, response_history: bool = False,
+    ) -> dict:
+        from playwright.sync_api import Error as PlaywrightError
+
+        can_reuse = not self._interactive and (latest_only or response_history or not include_nav)
+        if can_reuse and self._share_page is not None:
+            try:
+                result = self._read_reused_share(
+                    code, register_code, include_nav=include_nav, latest_only=latest_only and not response_history,
+                )
+            except PlaywrightError:
+                result = None
+            if result is not None:
+                return result
+
+        page = self._new_page()
+        templates = {}
+        origin = urlsplit(self.share_url)
+
+        def capture_form(request):
+            url = urlsplit(request.url)
+            route = url.path.rsplit("/", 1)[-1]
+            if ((url.scheme, url.netloc) != (origin.scheme, origin.netloc) or request.method != "POST"
+                    or route not in (self.nav_route, self.metrics_route, self.detail_route)):
+                return
+            fields = dict(parse_qsl(request.post_data or "", keep_blank_values=True))
+            if fields.get("productNo") == code and fields.get("registerCode") == register_code:
+                endpoint = urlunsplit((url.scheme, url.netloc, url.path, "", ""))
+                templates[route] = (endpoint, {key: value for key, value in fields.items() if key in self.share_form_fields})
+
+        try:
+            if can_reuse:
+                page.on("request", capture_form)
+            result = self._read_share_page(
+                page, code, register_code, issuer_label, include_nav=include_nav,
+                latest_only=latest_only, response_history=response_history,
+            )
+            if can_reuse:
+                page.remove_listener("request", capture_form)
+                self._share_templates.update(templates)
+                # The page requests either NAV or performance. Both use the same
+                # form and service path, with only the process code changed.
+                for source, target in ((self.nav_route, self.metrics_route), (self.metrics_route, self.nav_route)):
+                    if source in templates and target not in self._share_templates:
+                        endpoint, fields = templates[source]
+                        base = endpoint.rsplit("/", 1)[0]
+                        self._share_templates[target] = (f"{base}/{target}", {**fields, "processCode": target.removesuffix(".ajax")})
+                if self._share_page is None or self._share_page.is_closed():
+                    self._share_page = page
+            return result
+        finally:
+            if page is not self._share_page:
+                page.close()
+
+    def _read_share_page(
+        self, page, code: str, register_code: str, issuer_label: str, *, include_nav: bool = True,
         latest_only: bool = False, response_history: bool = False,
     ) -> dict:
         """Read one public share page and its own net-value response."""
@@ -919,14 +1060,13 @@ class BocomShareBrowser(BaseCollector):
         from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
         with ExitStack() as resources:
-            page = self._new_page()
-            resources.callback(page.close)
             url = self.share_url + "?" + urlencode({"productNo": code, "registerCode": register_code, "channelShare": "wxhy"})
             origin = urlsplit(url)
-            nav_route = "PRDAFD0002.ajax"
-            metrics_route = "PRDAFD0003.ajax"
-            detail_route = "PRDAFD0007.ajax"
-            responses = []
+            nav_route = self.nav_route
+            metrics_route = self.metrics_route
+            detail_route = self.detail_route
+            responses = {}
+            finished_responses = deque()
             pending_requests = set()
             failed_requests = set()
             last_activity = time.monotonic()
@@ -946,22 +1086,30 @@ class BocomShareBrowser(BaseCollector):
             def finish_request(request):
                 nonlocal last_activity
                 if request in pending_requests:
-                    pending_requests.discard(request)
+                    pending_requests.remove(request)
                     last_activity = time.monotonic()
+                    if response := responses.pop(request, None):
+                        finished_responses.append(response)
 
             def fail_request(request):
+                nonlocal last_activity
                 if request in pending_requests:
+                    pending_requests.remove(request)
                     failed_requests.add(request)
-                finish_request(request)
+                    responses.pop(request, None)
+                    last_activity = time.monotonic()
 
             def watch_response(response):
-                if is_share_request(response.request):
-                    responses.append(response)
+                if response.request in pending_requests:
+                    responses[response.request] = response
 
             page.on("request", watch_request)
             page.on("requestfinished", finish_request)
             page.on("requestfailed", fail_request)
             page.on("response", watch_response)
+            for event, listener in (("request", watch_request), ("requestfinished", finish_request),
+                                    ("requestfailed", fail_request), ("response", watch_response)):
+                resources.callback(page.remove_listener, event, listener)
             response = page.goto(url, wait_until="domcontentloaded")
             if response and not response.ok:
                 raise HTTPError(url, response.status, "交行分享页查询失败", {}, None)
@@ -999,41 +1147,52 @@ class BocomShareBrowser(BaseCollector):
                 raise ValueError(f"交行分享页未确认产品份额 {code}")
             deadline = time.monotonic() + 20
             last_activity = time.monotonic()
-            while (remaining := deadline - time.monotonic()) > 0:
+            statuses = {}
+            decoded_routes = set()
+            by_date = {}
+            share_metrics = {}
+            has_ward = False
+            while True:
+                while finished_responses:
+                    received = finished_responses.popleft()
+                    route = urlsplit(received.url).path.rsplit("/", 1)[-1]
+                    statuses.setdefault(route, []).append(received)
+                    if not received.ok:
+                        continue
+                    try:
+                        payload = received.json()
+                    except (ValueError, PlaywrightError):
+                        continue
+                    if not isinstance(payload, (dict, list)):
+                        continue
+                    decoded_routes.add(route)
+                    if route == detail_route:
+                        has_ward |= self._response_has_ward_banner(payload, code)
+                    elif include_nav and route == nav_route:
+                        rows = self._response_nav_history(payload, code, legacy_table=True)
+                        by_date.update((row["date"], row) for row in rows)
+                    elif include_nav and not by_date:
+                        metrics = self._response_share_metrics(payload, code)
+                        if metrics and (not share_metrics or metrics["date"] > share_metrics["date"]):
+                            share_metrics = metrics
+
+                # A valid NAV takes precedence over performance. An open NAV request
+                # must still finish before we can use performance as the fallback.
+                nav_pending = any(urlsplit(request.url).path.endswith("/" + nav_route) for request in pending_requests)
+                nav_ready = by_date or (share_metrics and nav_route in decoded_routes and not nav_pending)
+                if detail_route in decoded_routes and (not include_nav or nav_ready):
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 if not pending_requests and time.monotonic() - last_activity >= 1:
                     break
                 # Pump both request completion and failure events during the initial page load.
-                page.wait_for_timeout(min(100, remaining * 1000))
+                page.wait_for_timeout(min(50, remaining * 1000))
 
-            statuses = {}
-            payloads = {}
-            for received in responses[:]:
-                if received.request in pending_requests or received.request in failed_requests:
-                    continue
-                route = urlsplit(received.url).path.rsplit("/", 1)[-1]
-                statuses.setdefault(route, []).append(received)
-                if not received.ok:
-                    continue
-                try:
-                    payload = received.json()
-                except (ValueError, PlaywrightError):
-                    continue
-                payloads.setdefault(route, []).append(payload)
-
-            by_date = {}
-            share_metrics = {}
-            if include_nav:
-                for payload in payloads.get(nav_route, ()):
-                    rows = self._response_nav_history(payload, code, legacy_table=True)
-                    by_date.update((row["date"], row) for row in rows)
-                if not by_date:
-                    candidates = [self._response_share_metrics(payload, code) for payload in payloads.get(metrics_route, ())]
-                    share_metrics = max((item for item in candidates if item), key=lambda item: item["date"], default={})
+            if by_date:
+                share_metrics = {}
             response_rows = [by_date[day] for day in sorted(by_date)]
-            has_ward = any(
-                self._response_has_ward_banner(payload, code)
-                for payload in payloads.get(detail_route, ())
-            )
             tags = ["沃德优选"] if has_ward else []
             timed_out_routes = {urlsplit(request.url).path.rsplit("/", 1)[-1] for request in pending_requests}
             timed_out_routes.update(
@@ -1041,7 +1200,7 @@ class BocomShareBrowser(BaseCollector):
                 for request in failed_requests if "TIMED_OUT" in (request.failure or "")
             )
             details = statuses.get(detail_route, ())
-            ward_timed_out = not tags and detail_route not in payloads and (
+            ward_timed_out = not tags and detail_route not in decoded_routes and (
                 detail_route in timed_out_routes or any(item.status in (408, 504) for item in details)
             )
             tag_result = {"bocomTags": tags, "wardTimedOut": ward_timed_out}

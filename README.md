@@ -90,6 +90,8 @@ python auth.py add admin
 
 浦银理财在交通银行代销或名称含「交享版」的份额默认使用渠道码 `66`。沃德标签独立从 `PRDAFD0007.ajax` 读取，`brandHeaderImageInfo.brandHeaderImageFlag` 为 `4` 时标记为沃德优选，并保存到 `data/bocom-tags.json`。查询失败或未发现标志时，保留此前从分享页或交行产品目录确认的标签。
 
+批量查询默认复用一个浏览器页面。每只产品的查询都会带上它自己的产品代码和渠道码。复用页无法确认份额或缺少响应时，会打开该产品的分享页补查。两次开始查询的间隔至少为 `FINANCE_JIAOYIN_DELAY`（默认 0.35 秒）。需要双并发时可设置 `FINANCE_JIAOYIN_SHARE_WORKERS=2`，每个工作线程维护自己的页面。
+
 浦银、施罗德和交银分享页采集通过无头 Chromium 访问公开页面。Linux 部署时，使用服务使用的 Python 安装 Playwright，并以服务运行账号安装浏览器：
 
 ```bash

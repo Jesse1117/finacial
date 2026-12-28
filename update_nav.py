@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack, closing
 from functools import partial
 from pathlib import Path
@@ -34,6 +35,7 @@ else:
 
 
 JIAOYIN_SYNC_DELAY = float(os.getenv("FINANCE_JIAOYIN_DELAY", "0.35"))
+JIAOYIN_SHARE_WORKERS = max(1, min(2, int(os.getenv("FINANCE_JIAOYIN_SHARE_WORKERS", "1"))))
 JIAOYIN_SHARE_ERROR_LIMIT = 5
 ZHONGYIN_SYNC_DELAY = float(os.getenv("FINANCE_ZHONGYIN_DELAY", "0.8"))
 PUYIN_SYNC_DELAY = float(os.getenv("FINANCE_PUYIN_DELAY", "0.3"))
@@ -241,58 +243,88 @@ def iter_bocom_shares(
         return
 
     total = sum(len(targets) for targets in by_issuer.values())
-    print(f"[nav-progress] 交行分享页共 {total} 个产品，正在启动浏览器", flush=True)
-    with closing(BocomShareBrowser()) as browser:
-        try:
-            browser.open()
-        except Exception as exc:
-            if on_timeout is not None and is_request_timeout(exc):
+    worker_count = min(total, JIAOYIN_SHARE_WORKERS)
+    print(f"[nav-progress] 交行分享页共 {total} 个产品，正在启动浏览器（并发 {worker_count}）", flush=True)
+    with ExitStack() as resources:
+        starting = []
+        for _ in range(worker_count):
+            executor = resources.enter_context(ThreadPoolExecutor(max_workers=1))
+            browser = BocomShareBrowser()
+            # The synchronous Playwright browser must be opened, used and closed on the same thread.
+            resources.callback(lambda pool=executor, client=browser: pool.submit(client.close).result())
+            starting.append((executor, browser, executor.submit(browser.open)))
+        workers = []
+        startup_timed_out = False
+        for executor, browser, started in starting:
+            try:
+                started.result()
+            except Exception as exc:
+                startup_timed_out |= is_request_timeout(exc)
+                print(f"[nav-update] 交行分享页浏览器启动失败：{exc}", flush=True)
+            else:
+                workers.append((executor, browser))
+        if not workers:
+            if on_timeout is not None and startup_timed_out:
                 for targets in by_issuer.values():
                     for product, register_code in targets:
                         on_timeout(product, register_code)
-            print(f"[nav-update] 交行分享页浏览器启动失败：{exc}", flush=True)
             return
-        first = True
+        next_start = time.monotonic()
         for issuer, targets in by_issuer.items():
             consecutive_errors = 0
             confirmed = checked = 0
             stage = f"{issuer} 交行分享页{'历史' if history else '最新'}"
-            for product, register_code in targets:
-                report_progress(stage, "个产品", checked, len(targets))
-                checked += 1
-                if not first and JIAOYIN_SYNC_DELAY > 0:
-                    time.sleep(JIAOYIN_SYNC_DELAY)
-                first = False
-                fund_code = str(product.get("fundCode") or product["productCode"])
-                share_code = str(product.get("shareCode") or fund_code)
-                try:
-                    disclosed = browser.read_share(
+            remaining = iter(targets)
+            available = workers.copy()
+            pending = {}
+            stopped = False
+            report_progress(stage, "个产品", 0, len(targets))
+            while True:
+                while available and not stopped and (target := next(remaining, None)) is not None:
+                    product, register_code = target
+                    executor, browser = available.pop()
+                    if (delay := next_start - time.monotonic()) > 0:
+                        time.sleep(delay)
+                    fund_code = str(product.get("fundCode") or product["productCode"])
+                    share_code = str(product.get("shareCode") or fund_code)
+                    future = executor.submit(
+                        browser.read_share,
                         share_code, register_code, issuer,
                         latest_only=not history, response_history=history,
                     )
-                except ValueError:
-                    # Some individual shares are unavailable.
-                    consecutive_errors = 0
-                    continue
-                except Exception as exc:
-                    timed_out = is_request_timeout(exc)
-                    if timed_out:
-                        if on_timeout is not None:
-                            on_timeout(product, register_code)
+                    pending[future] = (executor, browser, product, register_code, share_code)
+                    next_start = time.monotonic() + JIAOYIN_SYNC_DELAY
+                if not pending:
+                    break
+                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for future in done:
+                    executor, browser, product, register_code, share_code = pending.pop(future)
+                    available.append((executor, browser))
+                    checked += 1
+                    try:
+                        disclosed = future.result()
+                    except ValueError:
+                        # Some individual shares are unavailable.
                         consecutive_errors = 0
+                    except Exception as exc:
+                        timed_out = is_request_timeout(exc)
+                        consecutive_errors = 0 if timed_out else consecutive_errors + 1
+                        if timed_out and on_timeout is not None:
+                            on_timeout(product, register_code)
+                        print(f"[nav-update] {issuer} {share_code} 分享页查询失败：{exc}", flush=True)
+                        rejected = isinstance(exc, HTTPError) and exc.code in (401, 403, 429)
+                        if not stopped and (rejected or consecutive_errors >= JIAOYIN_SHARE_ERROR_LIMIT):
+                            stopped = True
+                            print(f"[nav-update] {issuer} 分享页请求失败，停止发起该机构的新查询", flush=True)
                     else:
-                        consecutive_errors += 1
-                    print(f"[nav-update] {issuer} {share_code} 分享页查询失败：{exc}", flush=True)
-                    if is_forbidden(exc) or consecutive_errors >= JIAOYIN_SHARE_ERROR_LIMIT:
-                        print(f"[nav-update] {issuer} 分享页连续请求失败，结束该机构本轮分享页查询", flush=True)
-                        break
-                    continue
-                consecutive_errors = 0
-                if on_timeout is not None and (disclosed.get("navTimedOut") or disclosed.get("wardTimedOut")):
-                    on_timeout(product, register_code)
-                if "沃德优选" in (disclosed.get("bocomTags") or []):
-                    confirmed += 1
-                yield product, disclosed
+                        consecutive_errors = 0
+                        if on_timeout is not None and (disclosed.get("navTimedOut") or disclosed.get("wardTimedOut")):
+                            on_timeout(product, register_code)
+                        if "沃德优选" in (disclosed.get("bocomTags") or []):
+                            confirmed += 1
+                        yield product, disclosed
+                    if checked < len(targets) and not stopped:
+                        report_progress(stage, "个产品", checked, len(targets))
             print(f"[nav-progress] {stage} 已查询 {checked}/{len(targets)} 个产品（{checked / len(targets):.1%}），"
                   f"确认沃德优选 {confirmed} 个", flush=True)
 
