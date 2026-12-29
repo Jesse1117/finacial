@@ -413,10 +413,11 @@ def save_shared_nav(store: FinanceStore, product: dict, disclosed: dict, *, hist
     if not history:
         rows = disclosed.get("responseNavHistory") or [max(rows, key=lambda nav: nav["date"])]
     code = product.get("productCode") or product["fundCode"]
-    store.cache_history(cache_key(product), product["issuer"], product.get("fundCode") or code, rows,
-                        full=True, mark_full=history, product_code=code, source="交通银行公开产品页",
-                        replace_share_metrics=True)
-    return len(rows)
+    return store.cache_history(
+        cache_key(product), product["issuer"], product.get("fundCode") or code, rows,
+        full=True, mark_full=history, product_code=code, source="交通银行公开产品页",
+        replace_share_metrics=True, skip_covered_history=not history,
+    )
 
 
 def retry_bocom_product(
@@ -607,7 +608,7 @@ def retry_official_history(store: FinanceStore, product: dict, collector_type, c
 
 
 def update_history(store: FinanceStore, products: list[dict], *, retries: TimeoutRetries | None = None) -> bool:
-    """对全部已接入产品重新查询历史，覆盖同一日期的旧净值。"""
+    """对全部已接入产品重新查询历史净值。"""
     success = True
     jiaoyin = JiaoYinCollector()
     collectors = [

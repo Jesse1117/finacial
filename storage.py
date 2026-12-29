@@ -474,6 +474,40 @@ class FinanceStore:
                                for row in rows if row["unit_nav"] is not None})
         return result
 
+    def nav_at_or_before_dates(
+        self, requests: list[tuple[str, str | None, str]],
+    ) -> dict[tuple[str, str], dict]:
+        """Find the closest stored NAV on or before each requested date."""
+        result = {}
+        batch_size = 300
+        with closing(self.connect()) as db:
+            for offset in range(0, len(requests), batch_size):
+                batch = requests[offset:offset + batch_size]
+                placeholders = ",".join("(?,?,?)" for _ in batch)
+                rows = db.execute(
+                    f"""WITH targets(cache_key, product_code, target_date) AS (VALUES {placeholders})
+                        SELECT t.cache_key, t.target_date, c.nav_date AS cache_date, c.unit_nav AS cache_nav,
+                               h.nav_date AS history_date, h.unit_nav AS history_nav
+                        FROM targets AS t
+                        LEFT JOIN nav_cache AS c ON c.rowid = (
+                            SELECT rowid FROM nav_cache WHERE cache_key = t.cache_key AND nav_date <= t.target_date
+                            ORDER BY nav_date DESC LIMIT 1
+                        )
+                        LEFT JOIN nav_history AS h ON h.rowid = (
+                            SELECT rowid FROM nav_history WHERE product_code = t.product_code AND nav_date <= t.target_date
+                            ORDER BY nav_date DESC LIMIT 1
+                        )""",
+                    [value for request in batch for value in request],
+                )
+                for row in rows:
+                    cache_date = row["cache_date"] or ""
+                    history_date = row["history_date"] or ""
+                    if cache_date and cache_date >= history_date:
+                        result[row["cache_key"], row["target_date"]] = {"date": cache_date, "unitNav": row["cache_nav"]}
+                    elif history_date:
+                        result[row["cache_key"], row["target_date"]] = {"date": history_date, "unitNav": row["history_nav"]}
+        return result
+
     def mark_full_success(self, cache_key: str, issuer: str, fund_code: str) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         with closing(self.connect()) as db, db:
@@ -494,13 +528,35 @@ class FinanceStore:
     def cache_history(
         self, cache_key: str, issuer: str, fund_code: str, history: list[dict], full: bool = False,
         *, product_code: str | None = None, source: str = "官网净值", mark_full: bool = True,
-        replace_share_metrics: bool = False,
-    ) -> None:
+        replace_share_metrics: bool = False, skip_covered_history: bool = False,
+    ) -> int:
+        """Write NAV rows and return the number actually stored."""
         if not history:
-            return
+            return 0
         now = datetime.now().isoformat(timespec="seconds")
         values = history if full else history[-1:]
+        written = 0
         with closing(self.connect()) as db, db:
+            if skip_covered_history:
+                dates = {
+                    day: nav for nav in values
+                    if (day := normalize_nav_date(nav.get("date"))) and nav.get("unitNav") not in (None, "")
+                }
+                values = [dates[day] for day in sorted(dates)]
+                if len(values) > 1:
+                    # Check before the upserts in the same write transaction.
+                    db.execute("BEGIN IMMEDIATE")
+                    previous_date = normalize_nav_date(values[-2]["date"])
+                    covered = db.execute(
+                        """SELECT 1 FROM nav_cache WHERE cache_key = ? AND nav_date = ?
+                           UNION ALL
+                           SELECT 1 FROM nav_history WHERE product_code IN (?, ?) AND nav_date = ?
+                           LIMIT 1""",
+                        (cache_key, previous_date, product_code, fund_code if product_code else None, previous_date),
+                    ).fetchone()
+                    if covered:
+                        values = values[-1:]
+                        mark_full = False
             if replace_share_metrics:
                 db.execute("DELETE FROM share_metrics WHERE cache_key = ?", (cache_key,))
             for nav in values:
@@ -516,6 +572,7 @@ class FinanceStore:
                 )
                 if product_code:
                     self._insert_nav(db, product_code, nav, source, now)
+                written += 1
             db.execute(
                 """INSERT INTO nav_cache_meta(cache_key,issuer,fund_code,latest_fetched_at,full_fetched_at,full_failed_at,full_failure_message,last_accessed_at)
                    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET
@@ -527,6 +584,7 @@ class FinanceStore:
                    last_accessed_at=excluded.last_accessed_at""",
                 (cache_key, issuer, fund_code, now, now if full and mark_full else None, None, None, now),
             )
+        return written
 
     def mark_full_failure(self, cache_key: str, issuer: str, fund_code: str, message: str) -> None:
         now = datetime.now().isoformat(timespec="seconds")
