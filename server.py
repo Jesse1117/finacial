@@ -173,7 +173,6 @@ def enrich(
     else:
         if share_changes and share_key in share_changes:
             result["dailyReturn"] = share_changes[share_key]
-            result["incomePerTenThousand"] = None
         for field, target in zip(("annualized7d", "annualized30d"), nav_window_dates(nav_date)):
             start = next((nav for nav in reversed(history) if nav["date"] <= target), None)
             stored = nav_baselines.get((cache_key(product), target)) if nav_baselines else None
@@ -222,7 +221,7 @@ def add_daily_income(items: list[dict]) -> list[dict]:
         latest_nav = item.get("latestNav")
         income = None
         if previous_nav is not None and latest_nav is not None and previous_nav > 0 and latest_nav > 0:
-            value = (latest_nav - previous_nav) / previous_nav * 10_000
+            value = (latest_nav - previous_nav) * 10_000
             if math.isfinite(value):
                 income = value
         result.append({**item, "incomePerTenThousand": income})

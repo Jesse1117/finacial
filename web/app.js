@@ -48,7 +48,7 @@ function dailyIncome(item) {
   previousDay.setUTCDate(previousDay.getUTCDate() - 1);
   const previousDate = previousDay.toISOString().slice(0, 10);
   const previousNav = item.navHistory?.find((nav) => nav.date === previousDate)?.unitNav;
-  return previousNav > 0 ? (item.latestNav - previousNav) / previousNav * 10_000 : null;
+  return previousNav > 0 ? (item.latestNav - previousNav) * 10_000 : null;
 }
 
 function formatDailyIncome(income, digits = 2) {
