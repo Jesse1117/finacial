@@ -36,8 +36,8 @@ function updateMobilePreview() {
   }
 }
 
-function formatPercent(value) {
-  return value == null ? "-" : `${(value * 100).toFixed(2)}%`;
+function formatPercent(value, digits = 2) {
+  return value == null ? "-" : `${(value * 100).toFixed(digits)}%`;
 }
 
 function dailyIncome(item) {
@@ -157,7 +157,8 @@ function renderRows(items) {
       <td>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
       <td><span class="risk-pill">${escapeHtml(item.riskLevel)}</span></td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
-      <td><strong>${item.shareMetrics ? "—" : item.latestNav?.toFixed(4) ?? "-"}</strong></td>
+      <td><strong>${item.latestNav?.toFixed(4) ?? "—"}</strong></td>
+      <td>${formatPercent(item.dailyReturn, 4)}</td>
       <td><span class="return">${formatPercent(item.annualized7d)}</span></td>
       <td>${formatDailyIncome(dailyIncome(item), item.shareMetrics ? 4 : 2)}</td>
       <td><span class="return">${formatPercent(item.annualized30d)}</span></td>
@@ -196,6 +197,8 @@ function appendMobileRows(items) {
       <td>${item.ageDays == null ? "—" : `${item.ageDays} 天`}</td>
       <td>${escapeHtml(item.bank || "—")}</td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
+      <td>${item.latestNav?.toFixed(4) ?? "—"}</td>
+      <td class="mobile-return${item.dailyReturn < 0 ? " negative" : ""}">${formatPercent(item.dailyReturn, 4)}</td>
     </tr>`);
   }
   $("mobile-product-rows").insertAdjacentHTML("beforeend", rows.join(""));
@@ -421,9 +424,26 @@ async function showDetail(id) {
       <div><span>业绩日期</span><strong>${escapeHtml(metrics.date)}</strong></div>
       <div><span>万收</span><strong>${formatDailyIncome(metrics.incomePerTenThousand, 4)}</strong></div>
       <div><span>7日年化</span><strong>${formatPercent(metrics.annualized7d)}</strong></div>` :
-      `<div><span>单位净值</span><strong>${item.latestNav?.toFixed(4) ?? "-"}</strong></div>`;
-    $("detail-content").innerHTML = `<div class="detail-body"><div class="detail-meta"><div><span>登记编码</span><strong>${item.productCode}</strong></div><div><span>风险等级</span><strong>${item.riskLevel}</strong></div><div><span>最短持有期</span><strong>${item.holdingDays} 天</strong></div>${latestMetrics}<div><span>成立以来年化</span><strong>${item.annualizedSinceInception == null ? "—" : formatPercent(item.annualizedSinceInception)}</strong></div>${item.bocomTags?.includes("沃德优选") ? "<div><span>交通银行标签</span><strong>沃德优选</strong></div>" : ""}</div><div class="chart-range-tabs" role="tablist" aria-label="净值曲线时间范围"><button class="chart-range-tab" type="button" role="tab" data-range="7" aria-selected="false">最近7天</button><button class="chart-range-tab" type="button" role="tab" data-range="30" aria-selected="false">最近30天</button><button class="chart-range-tab" type="button" role="tab" data-range="all" aria-selected="false">成立以来</button></div><div id="detail-chart">${makeChart(history)}</div><div class="history-list">${recent.map((nav) => `<div><span>${nav.date}</span><strong>${nav.unitNav.toFixed(4)}</strong></div>`).join("")}</div></div>`;
-    setupChartRanges(history);
+      `<div><span>单位净值</span><strong>${item.latestNav?.toFixed(4) ?? "—"}</strong></div>
+       ${item.latestCumulativeNav == null ? "" : `<div><span>累计净值</span><strong>${item.latestCumulativeNav.toFixed(4)}</strong></div>`}
+       <div><span>日涨跌幅</span><strong>${formatPercent(item.dailyReturn, 4)}</strong></div>
+       <div><span>成立以来年化</span><strong>${formatPercent(item.annualizedSinceInception)}</strong></div>`;
+    const chart = metrics ? "" : `
+      <div class="chart-range-tabs" role="tablist" aria-label="净值曲线时间范围">
+        <button class="chart-range-tab" type="button" role="tab" data-range="7" aria-selected="false">最近7天</button>
+        <button class="chart-range-tab" type="button" role="tab" data-range="30" aria-selected="false">最近30天</button>
+        <button class="chart-range-tab" type="button" role="tab" data-range="all" aria-selected="false">成立以来</button>
+      </div>
+      <div id="detail-chart"></div>
+      <div class="history-list">${recent.map((nav) => `<div><span>${nav.date}</span><strong>${nav.unitNav.toFixed(4)}</strong></div>`).join("")}</div>`;
+    $("detail-content").innerHTML = `<div class="detail-body"><div class="detail-meta">
+      <div><span>登记编码</span><strong>${escapeHtml(item.productCode)}</strong></div>
+      <div><span>风险等级</span><strong>${escapeHtml(item.riskLevel)}</strong></div>
+      <div><span>最短持有期</span><strong>${escapeHtml(item.holdingDays)} 天</strong></div>
+      ${latestMetrics}
+      ${item.bocomTags?.includes("沃德优选") ? "<div><span>交通银行标签</span><strong>沃德优选</strong></div>" : ""}
+      </div>${chart}</div>`;
+    if (!metrics) setupChartRanges(history);
     setupDetailMonitor(item);
   } catch (error) {
     if (detailRequest !== request || !$("detail-dialog").open) return;

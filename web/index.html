@@ -48,13 +48,14 @@
       <section class="results" aria-label="产品列表">
         <div class="results-head"><div class="results-title"><p class="eyebrow">PRODUCT UNIVERSE</p><h2>净值型理财产品</h2></div><div class="result-controls"><span id="result-count" role="status">-</span><button class="icon-button" id="refresh" title="刷新产品列表" aria-label="刷新产品列表">↻</button></div></div>
         <div class="table-wrap" id="table-wrap" role="region" aria-label="产品表格" tabindex="0">
-          <table class="desktop-products" aria-label="净值型理财产品">
+          <table class="desktop-products" aria-label="理财产品">
             <thead><tr>
               <th scope="col"><button type="button" class="sort-button" data-sort="name">产品</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="issuer">发行机构</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="riskLevel">风险等级</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="holdingDays">最短持有</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="latestNav">最新净值</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="dailyReturn">日涨跌幅</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="annualized7d">近7日年化</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="incomePerTenThousand">万收</button></th>
               <th scope="col" aria-sort="descending"><button type="button" class="sort-button" data-sort="annualized30d">近30日年化</button></th>
@@ -64,7 +65,7 @@
             </tr></thead>
             <tbody id="product-rows"></tbody>
           </table>
-          <table class="mobile-products" aria-label="净值型理财产品">
+          <table class="mobile-products" aria-label="理财产品">
             <thead><tr>
               <th scope="col"><button type="button" class="sort-button" data-sort="name">产品名称</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="annualized7d">7日年化</button></th>
@@ -75,6 +76,8 @@
               <th scope="col"><button type="button" class="sort-button" data-sort="ageDays">成立天数</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="bank">银行</button></th>
               <th scope="col"><button type="button" class="sort-button" data-sort="holdingDays">最短持有</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="latestNav">最新净值</button></th>
+              <th scope="col"><button type="button" class="sort-button" data-sort="dailyReturn">日涨跌幅</button></th>
             </tr></thead>
             <tbody id="mobile-product-rows"></tbody>
           </table>

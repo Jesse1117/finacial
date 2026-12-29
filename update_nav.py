@@ -27,7 +27,7 @@ from collectors import (
     ZhongYinCollector,
     is_request_timeout,
 )
-from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_puyin_risk
+from storage import BOCOM_SHARE_NAV_SOURCE, MAX_HOLDING_DAYS, FinanceStore, normalize_puyin_risk
 
 if os.name == "nt":
     import msvcrt
@@ -415,7 +415,7 @@ def save_shared_nav(store: FinanceStore, product: dict, disclosed: dict, *, hist
     code = product.get("productCode") or product["fundCode"]
     return store.cache_history(
         cache_key(product), product["issuer"], product.get("fundCode") or code, rows,
-        full=True, mark_full=history, product_code=code, source="交通银行公开产品页",
+        full=True, mark_full=history, product_code=code, source=BOCOM_SHARE_NAV_SOURCE,
         replace_share_metrics=True, skip_covered_history=not history,
     )
 
@@ -778,7 +778,7 @@ def update_schroder_history(store: FinanceStore, *, interactive: bool = False) -
                         save_bocom_tags(store.db_path.parent / BOCOM_TAG_CACHE, [tag])
                     if not (disclosed.get("navHistory") or disclosed.get("shareMetrics")):
                         continue
-                    result = merge_schroder_history(item, code, disclosed, "交通银行公开产品页")
+                    result = merge_schroder_history(item, code, disclosed, BOCOM_SHARE_NAV_SOURCE)
                     if result is None:
                         continue
                     merged, saved = result

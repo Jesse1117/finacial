@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 MAX_HOLDING_DAYS = 30
+BOCOM_SHARE_NAV_SOURCE = "交通银行公开产品页"
 SQLITE_BUSY_TIMEOUT_SECONDS = 30
 LEGACY_NAV_DATE = """(
     nav_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
@@ -507,6 +508,27 @@ class FinanceStore:
                     elif history_date:
                         result[row["cache_key"], row["target_date"]] = {"date": history_date, "unitNav": row["history_nav"]}
         return result
+
+    def share_nav_changes(self, requests: set[tuple[str, str]]) -> dict[tuple[str, str], float | None]:
+        """Return disclosed changes for dates stored from the bank share page."""
+        if not requests:
+            return {}
+        changes = {}
+        keys = list(requests)
+        with closing(self.connect()) as db:
+            for offset in range(0, len(keys), 400):
+                batch = keys[offset:offset + 400]
+                placeholders = ",".join("(?,?)" for _ in batch)
+                rows = db.execute(
+                    f"""WITH targets(product_code, nav_date) AS (VALUES {placeholders})
+                        SELECT h.product_code, h.nav_date, h.daily_return
+                        FROM targets AS t JOIN nav_history AS h
+                            ON h.product_code = t.product_code AND h.nav_date = t.nav_date
+                        WHERE h.source = ?""",
+                    [*(value for key in batch for value in key), BOCOM_SHARE_NAV_SOURCE],
+                )
+                changes.update({(row["product_code"], row["nav_date"]): row["daily_return"] for row in rows})
+        return changes
 
     def mark_full_success(self, cache_key: str, issuer: str, fund_code: str) -> None:
         now = datetime.now().isoformat(timespec="seconds")

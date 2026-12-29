@@ -839,7 +839,8 @@ class BocomShareBrowser(BaseCollector):
                         if not isinstance(row, list) or len(row) != column_count:
                             continue
                         change = str(row[change_index] or "").strip() if change_index is not None else ""
-                        if change not in ("", "-", "--", "—") and not re.fullmatch(r"[+-]?\d+(?:\.\d+)?%", change):
+                        percent_change = re.fullmatch(r"[+-]?\d+(?:\.\d+)?%", change)
+                        if not titles and change not in ("", "-", "--", "—") and not percent_change:
                             continue
                         cumulative = str(row[cumulative_index]).strip() if cumulative_index is not None else ""
                         nav = cls._nav(str(row[day_index]).strip(), str(row[unit_index]).strip(), cumulative)
@@ -849,7 +850,7 @@ class BocomShareBrowser(BaseCollector):
                             date.fromisoformat(nav["date"])
                         except ValueError:
                             continue
-                        if change.endswith("%"):
+                        if percent_change:
                             nav["dailyReturn"] = float(change[:-1]) / 100
                         history.setdefault(nav["date"], nav)
             elif isinstance(value, list):
