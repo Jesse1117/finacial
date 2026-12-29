@@ -157,9 +157,9 @@ function renderRows(items) {
       <td>${escapeHtml(item.issuer)}<div class="subtle">${escapeHtml(item.bank)}</div></td>
       <td><span class="risk-pill">${escapeHtml(item.riskLevel)}</span></td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
+      <td><span class="return">${formatPercent(item.annualized7d)}</span></td>
       <td><strong>${item.latestNav?.toFixed(4) ?? "—"}</strong></td>
       <td>${formatPercent(item.dailyReturn, 4)}</td>
-      <td><span class="return">${formatPercent(item.annualized7d)}</span></td>
       <td>${formatDailyIncome(dailyIncome(item), item.shareMetrics ? 4 : 2)}</td>
       <td><span class="return">${formatPercent(item.annualized30d)}</span></td>
       <td><span class="return">${item.annualizedSinceInception == null ? "—" : formatPercent(item.annualizedSinceInception)}</span></td>
@@ -190,6 +190,8 @@ function appendMobileRows(items) {
         <div class="mobile-product-actions"><span class="product-code">${productCode}</span>${codeMenuButton}</div>
       </th>
       <td class="mobile-return ${item.annualized7d < 0 ? "negative" : ""}">${formatPercent(item.annualized7d)}</td>
+      <td>${item.latestNav?.toFixed(4) ?? "—"}</td>
+      <td class="mobile-return${item.dailyReturn < 0 ? " negative" : ""}">${formatPercent(item.dailyReturn, 4)}</td>
       <td class="${Number.isFinite(income) && Math.abs(income) >= 0.5 * 10 ** -incomeDigits ? `mobile-return${income < 0 ? " negative" : ""}` : ""}">${formatDailyIncome(income, incomeDigits)}</td>
       <td>${escapeHtml(item.latestDataDate || item.latestNavDate || "—")}</td>
       <td class="mobile-return ${item.annualized30d < 0 ? "negative" : ""}">${formatPercent(item.annualized30d)}</td>
@@ -197,8 +199,6 @@ function appendMobileRows(items) {
       <td>${item.ageDays == null ? "—" : `${item.ageDays} 天`}</td>
       <td>${escapeHtml(item.bank || "—")}</td>
       <td>${item.holdingDays == null ? "—" : `${escapeHtml(item.holdingDays)} 天`}</td>
-      <td>${item.latestNav?.toFixed(4) ?? "—"}</td>
-      <td class="mobile-return${item.dailyReturn < 0 ? " negative" : ""}">${formatPercent(item.dailyReturn, 4)}</td>
     </tr>`);
   }
   $("mobile-product-rows").insertAdjacentHTML("beforeend", rows.join(""));
