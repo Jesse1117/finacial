@@ -289,9 +289,10 @@ def query_products(params: dict[str, list[str]]) -> list[dict]:
         ("issuer", ""), ("risk", ""), ("keyword", ""), ("maxHoldingDays", ""),
     ))
     sort, order = product_sort(params)
+    ward_first = "sort" not in params
     revision = product_data_revision()
     data_key = (filters, revision, datetime.now(CHINA_TIMEZONE).date(), date.today())
-    key = (data_key, sort, order)
+    key = (data_key, sort, order, ward_first)
     with PRODUCT_LIST_LOCK:
         cached = PRODUCT_LIST_CACHE
         now = time.monotonic()
@@ -306,7 +307,7 @@ def query_products(params: dict[str, list[str]]) -> list[dict]:
         if products and product_data_revision() == revision:
             with PRODUCT_LIST_LOCK:
                 PRODUCT_DATA_CACHE = data
-    ordered = sort_product_results(data[2], sort, order)
+    ordered = sort_product_results(data[2], sort, order, ward_first=ward_first)
     with PRODUCT_LIST_LOCK:
         if data is PRODUCT_DATA_CACHE:
             PRODUCT_LIST_CACHE = (key, data[1], ordered)
@@ -402,7 +403,7 @@ def product_sort(params: dict[str, list[str]]) -> tuple[str, str]:
     return sort, params.get("order", ["desc"])[0]
 
 
-def sort_product_results(enriched: list[dict], sort: str, order: str) -> list[dict]:
+def sort_product_results(enriched: list[dict], sort: str, order: str, *, ward_first: bool = False) -> list[dict]:
     if sort == "incomePerTenThousand":
         enriched = add_daily_income(enriched)
     elif sort == "annualizedSinceInception":
@@ -426,7 +427,8 @@ def sort_product_results(enriched: list[dict], sort: str, order: str) -> list[di
     available = [(value, item) for value, item in values if value is not None]
     available.sort(key=lambda pair: pair[0], reverse=order != "asc")
     ordered = [item for _, item in available] + [item for value, item in values if value is None]
-    ordered.sort(key=lambda item: "沃德优选" not in (item.get("bocomTags") or []))
+    if ward_first:
+        ordered.sort(key=lambda item: "沃德优选" not in (item.get("bocomTags") or []))
     return ordered
 
 

@@ -1,4 +1,4 @@
-const state = { sort: "annualized30d", order: "desc", maxHoldingDays: "", page: 1, pageSize: 50, pageCount: 1, total: 0 };
+const state = { sort: null, order: "desc", maxHoldingDays: "", page: 1, pageSize: 50, pageCount: 1, total: 0 };
 const $ = (id) => document.getElementById(id);
 const mobileLayout = $("mobile-layout");
 const mobileViewport = window.matchMedia(mobileLayout.media);
@@ -274,8 +274,10 @@ async function loadProducts({page = mobileProductList ? 1 : state.page, reason =
   if (issuer) params.set("issuer", issuer);
   if (risk) params.set("risk", risk);
   if (state.maxHoldingDays) params.set("maxHoldingDays", state.maxHoldingDays);
-  params.set("sort", state.sort);
-  params.set("order", state.order);
+  if (state.sort) {
+    params.set("sort", state.sort);
+    params.set("order", state.order);
+  }
   params.set("page", page);
   params.set("pageSize", state.pageSize);
   try {
@@ -594,11 +596,14 @@ for (const button of sortButtons) {
       state.sort = field;
       state.order = ["name", "issuer", "bank", "riskLevel", "holdingDays"].includes(field) ? "asc" : "desc";
     }
-    resetPageAndLoad();
+    loadProducts({page: 1, reason: "sort"});
   });
 }
 
-function resetPageAndLoad() { loadProducts({page: 1, reason: "filter"}); }
+function resetPageAndLoad(reason = "filter") {
+  state.sort = null;
+  loadProducts({page: 1, reason});
+}
 
 mobilePreviewButton.addEventListener("click", () => {
   mobilePreviewRequested = !mobilePreviewRequested;
@@ -646,8 +651,8 @@ $("keyword").addEventListener("input", () => {
   showProductSearchPending("filter", 1);
   productSearchTimer = setTimeout(resetPageAndLoad, 180);
 });
-$("issuer").addEventListener("change", resetPageAndLoad);
-$("risk").addEventListener("change", resetPageAndLoad);
+$("issuer").addEventListener("change", () => resetPageAndLoad());
+$("risk").addEventListener("change", () => resetPageAndLoad());
 $("refresh").addEventListener("click", () => loadProducts());
 $("filter-toggle").addEventListener("click", (event) => {
   const button = event.currentTarget;
@@ -661,7 +666,7 @@ $("reset").addEventListener("click", () => {
   $("risk").value = "";
   state.maxHoldingDays = "";
   document.querySelectorAll(".choice").forEach((button) => button.classList.toggle("selected", button.dataset.days === ""));
-  loadProducts({page: 1, reason: "reset"});
+  resetPageAndLoad("reset");
 });
 document.querySelectorAll(".choice").forEach((button) => button.addEventListener("click", () => { state.maxHoldingDays = button.dataset.days; document.querySelectorAll(".choice").forEach((candidate) => candidate.classList.toggle("selected", candidate === button)); resetPageAndLoad(); }));
 $("prev-page").addEventListener("click", () => { if (state.page > 1) loadProducts({page: state.page - 1, reason: "page"}); });
