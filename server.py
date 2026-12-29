@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 from auth import AuthStore, RegistrationUnavailable, SessionStore
 from collectors import NingBoCollector
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_nav_date
-from update_nav import BOCOM_CATALOG, BOCOM_TAG_CACHE, SCHRODER_CATALOG, SCHRODER_SEED_CATALOG, cache_key, read_products as read_nav_products, refresh_all_latest
+from update_nav import BOCOM_CATALOG, BOCOM_TAG_CACHE, SCHRODER_CATALOG, SCHRODER_SEED_CATALOG, cache_key, log_update, read_products as read_nav_products, refresh_all_latest
 
 
 RESOURCE_DIR = Path(__file__).resolve().parent
@@ -410,13 +410,13 @@ def daily_sync_loop() -> None:
             target = now.replace(hour=3, minute=0, second=0, microsecond=0)
         if target <= now:
             target += timedelta(days=1)
-        print(f"[daily-sync] 下次最新净值更新：{target:%Y-%m-%d %H:%M}（服务器本机时间）", flush=True)
+        log_update(f"[daily-sync] 下次最新净值更新：{target:%Y-%m-%d %H:%M}（服务器本机时间）")
         time.sleep((target - now).total_seconds())
         try:
             while refresh_all_latest(DB_FILE) == 2:
                 time.sleep(60)
         except Exception as exc:
-            print(f"[daily-sync] 最新净值更新失败：{exc}", flush=True)
+            log_update(f"[daily-sync] 最新净值更新失败：{exc}")
 
 
 def quota_monitor_loop() -> None:

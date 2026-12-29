@@ -19,3 +19,4 @@ tools/cloudflared.exe
 /FinanceNAV.runtime/
 /server.stdout.log
 /server.stderr.log
+/server.log
