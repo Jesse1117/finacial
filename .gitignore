@@ -6,7 +6,6 @@ data/finance.db
 data/finance.db-*
 data/users.json
 data/users.json.*
-data/products.json
 data/discovered-products.json
 data/schroder-products.json
 data/bocom-tags.json

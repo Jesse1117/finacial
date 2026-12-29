@@ -4,7 +4,7 @@
 
 ## 启动
 
-通过 Git 克隆后，请先将实际的 `products.json` 放到 `data/`。如需迁移现有净值历史和登录账号，通过 SCP 或 SFTP 将 `finance.db` 和 `users.json` 一起传到该目录。如果原有 `data/` 下有 `discovered-products.json`，也一起迁移。
+Git 仓库包含 `data/products.json` 产品目录。已有部署首次拉取该文件前，请备份服务器上的旧目录。如需迁移现有净值历史和登录账号，通过 SCP 或 SFTP 将 `finance.db` 和 `users.json` 一起传到该目录。如果原有 `data/` 下有 `discovered-products.json`，也一起迁移。
 
 Windows 下双击项目根目录的 `FinanceNAV.exe`，即可在右下角通知区域找到「净值平台」图标。若图标收在隐藏区域，点击任务栏的 `^` 即可看到。左键点击图标打开平台，右键可查看日志或退出服务。网页地址为 <http://127.0.0.1:8080>，日志追加到同目录下的 `server.stdout.log` 和 `server.stderr.log`。
 
