@@ -89,7 +89,16 @@ python auth.py add admin
 
 已识别为交通银行销售且有分享渠道码的产品统一查询交行 App 公开分享页。程序从 `PRDAFD0002.ajax` 取最新净值和历史净值。没有可用净值时，从 `PRDAFD0003.ajax` 取最新业绩日期的万份收益和七日年化，保存到独立的业绩表。两处都没有可用数据时，查询发行机构官网。分享页查询无需点击页面控件。交银理财默认使用渠道码 `JY`，可通过 `FINANCE_JIAOYIN_SHARE_REGISTER_CODE` 修改。其他交行代销份额可在 `data/bocom-products.json` 按 `issuer` 和 `fundCode` 配置 `bocomShareRegisterCode`，也可以指定交行分享页使用的 `shareCode`。
 
-浦银理财在交通银行代销或名称含「交享版」的份额默认使用渠道码 `66`。沃德标签独立从 `PRDAFD0007.ajax` 读取，`brandHeaderImageInfo.brandHeaderImageFlag` 为 `4` 时标记为沃德优选，并保存到 `data/bocom-tags.json`。查询失败或未发现标志时，保留此前从分享页或交行产品目录确认的标签。
+浦银理财的交行代销份额使用渠道码 `66`。可运行 `scan_puyin_channels.py`，按母产品登记编码从浦银官网读取最新说明书，用「份额类型」的销售代码匹配「销售机构」的银行。结果保存到 `data/puyin-sales-channels.json`，供产品列表和净值更新读取。已核实的销售银行优先于名称线索，`data/bocom-products.json` 中手动配置的分享渠道码仍可覆盖。定时更新直接读取结果文件。
+
+扫描说明书需要系统安装 `curl` 和 Python 包 `pypdf`。在项目目录运行以下命令。可加 `--limit 100` 分批扫描，或加 `--registration Z7006926001824` 核查单只母产品。已处理的同版说明书会复用保存的解析结果。
+
+```bash
+python3 -m pip install pypdf
+python3 scan_puyin_channels.py
+```
+
+沃德标签独立从 `PRDAFD0007.ajax` 读取，`brandHeaderImageInfo.brandHeaderImageFlag` 为 `4` 时标记为沃德优选，并保存到 `data/bocom-tags.json`。查询失败或未发现标志时，保留此前从分享页或交行产品目录确认的标签。
 
 批量查询默认复用一个浏览器页面。每只产品的查询都会带上它自己的产品代码和渠道码。复用页无法确认份额或缺少响应时，会打开该产品的分享页补查。两次开始查询的间隔至少为 `FINANCE_JIAOYIN_DELAY`（默认 0.35 秒）。需要双并发时可设置 `FINANCE_JIAOYIN_SHARE_WORKERS=2`，每个工作线程维护自己的页面。
 

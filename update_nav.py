@@ -47,6 +47,7 @@ SCHRODER_SEED_CATALOG = "schroder-products.seed.json"
 SCHRODER_KNOWN_SHARES = ("182681017A", "182681061A", "182681082B")
 BOCOM_CATALOG = "bocom-products.json"
 BOCOM_TAG_CACHE = "bocom-tags.json"
+PUYIN_CHANNEL_CATALOG = "puyin-sales-channels.json"
 TIMEOUT_RETRY_DELAY = 600
 TIMEOUT_MAX_ATTEMPTS = 5
 LOG_FILE = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).resolve().with_name("server.log")
@@ -184,6 +185,8 @@ def read_products(data_dir: Path, *, include_long_holding: bool = False) -> list
     products.extend(read_schroder_catalog(data_dir).values())
     bocom_products = read_bocom_catalog(data_dir / BOCOM_CATALOG)
     bocom_tags = read_bocom_catalog(data_dir / BOCOM_TAG_CACHE)
+    puyin_channels_path = data_dir / PUYIN_CHANNEL_CATALOG
+    puyin_channels = json.loads(puyin_channels_path.read_text(encoding="utf-8")) if puyin_channels_path.exists() else {}
     # The discovery file is intentionally append-only from the UI's point of view,
     # but issuer/code pairs remain unique if a later lookup refreshes a record.
     unique = {}
@@ -200,8 +203,13 @@ def read_products(data_dir: Path, *, include_long_holding: bool = False) -> list
                     *(product.get("bocomTags") or []), *bocom_tags[identity]["bocomTags"],
                 ]))
             product["holdingDays"] = int(product.get("holdingDays") or product.get("holding_days") or 0)
-            if product.get("issuer") == "浦银理财":
+            if product.get("issuer") == PuYinCollector.issuer:
                 product["riskLevel"] = normalize_puyin_risk(product.get("riskLevel") or product.get("risk_level"))
+                register = product.get("registrationCode")
+                banks = puyin_channels.get(register, {}).get("shares", {}).get(identity[1])
+                if banks:
+                    product["salesBanks"] = banks
+                    product["bank"] = "、".join(bank.removesuffix("股份有限公司") for bank in banks)
             unique[f'{product.get("issuer", "")}:{code}'] = product
     return [product for product in unique.values() if include_long_holding or product["holdingDays"] <= MAX_HOLDING_DAYS]
 
@@ -237,12 +245,11 @@ def bocom_share_register_code(product: dict, jiaoyin: JiaoYinCollector) -> str:
         return str(product["bocomShareRegisterCode"] or "").strip()
     if issuer == SchroderCollector.issuer and product.get("shareCode"):
         return "JS"
-    if issuer == PuYinCollector.issuer and (
-        any(bank in (product.get("bank") or "") for bank in ("交通银行", "交行"))
-        or "交享版" in (product.get("name") or "")
-        or "沃德优选" in (product.get("bocomTags") or ())
-    ):
-        return "66"
+    if issuer == PuYinCollector.issuer:
+        if banks := product.get("salesBanks"):
+            return "66" if any(bank in ("交通银行", "交通银行股份有限公司") for bank in banks) else ""
+        if product.get("bank") in ("交通银行", "交通银行股份有限公司", "交行") or "沃德优选" in (product.get("bocomTags") or ()):
+            return "66"
     return ""
 
 
@@ -372,7 +379,7 @@ def ward_tag(product: dict, disclosed: dict) -> dict | None:
     }
 
 
-def write_catalog(path: Path, products: list[dict]) -> None:
+def write_catalog(path: Path, products: list[dict] | dict) -> None:
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
         temporary = Path(handle.name)
         try:
