@@ -102,7 +102,7 @@ python3 -m playwright install --with-deps chromium
 
 Windows 默认使用已安装的 Microsoft Edge，也可将环境变量 `FINANCE_PUYIN_BROWSER_CHANNEL` 设置为 `chrome` 来使用已安装的 Google Chrome。定时任务和 `update_nav.py` 都使用同一配置。
 
-施罗德产品目录来自中国理财网。仓库中的 `data/schroder-products.seed.json` 包含 94 个产品的 96 个份额及已核实的公开净值快照。最短持有期均为 30 天及以下。已知份额优先查交行 `JS` 分享页，使用同一套净值、业绩和沃德标签解析。分享页没有可用净值或业绩时，从中国理财网目录补查最新净值，手动补拉历史时按登记编码和份额代码从中国理财网公开详情补拉。两处都未取到数据时保留已有数据。中国理财网要求人工安全验证时，历史任务暂停本轮理财网补拉，继续查询交行分享页。
+施罗德产品目录来自中国理财网。仓库中的 `data/schroder-products.seed.json` 包含 94 个产品的 96 个份额及已核实的公开净值快照。最短持有期均为 30 天及以下。最新和历史净值都通过交行 `JS` 分享页查询。分享页失败或没有可用净值或业绩时，保留已有数据，并在更新日志中统计跳过的份额。中国理财网目录仅在显式运行 `--interactive` 时用于扩充产品清单。
 
 ECS 拉取代码并安装 Playwright 后，在项目目录运行：
 
