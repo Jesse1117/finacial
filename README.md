@@ -91,7 +91,7 @@ python auth.py add admin
 
 浦银理财的交行代销份额使用渠道码 `66`。可运行 `scan_puyin_channels.py`，按母产品登记编码从浦银官网读取最新说明书，用「份额类型」的销售代码匹配「销售机构」的银行。结果保存到 `data/puyin-sales-channels.json`，供产品列表和净值更新读取。已核实的销售银行优先于名称线索，`data/bocom-products.json` 中手动配置的分享渠道码仍可覆盖。定时更新直接读取结果文件。
 
-扫描说明书需要系统安装 `curl` 和 Python 包 `pypdf`。在项目目录运行以下命令。可加 `--limit 100` 分批扫描，或加 `--registration Z7006926001824` 核查单只母产品。已处理的同版说明书会复用保存的解析结果。
+扫描说明书需要 Python 包 `pypdf`。脚本优先用 `curl` 下载。直连 TLS 握手失败或系统没有 `curl` 时，会复用下文的 Playwright Chromium 环境访问浦银官网。在项目目录运行以下命令。可加 `--limit 100` 分批扫描，或加 `--registration Z7006926001824` 核查单只母产品。已处理的同版说明书会复用保存的解析结果。
 
 ```bash
 python3 -m pip install pypdf

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import html
 import json
 import os
@@ -550,7 +551,7 @@ class PuYinCollector(BaseCollector):
         self._page = None
         self._resources.close()
 
-    def _fetch_json(self, payload: dict) -> dict:
+    def _open_page(self):
         if self._page is None:
             try:
                 from playwright.sync_api import sync_playwright
@@ -570,9 +571,50 @@ class PuYinCollector(BaseCollector):
                     raise HTTPError(self.source, response.status, "浦银官网查询页加载失败", {}, None)
                 self._page = page
                 self._resources = resources.pop_all()
+        return self._page
 
+    def read_public_files(self, urls: list[str], max_bytes: int) -> dict[str, bytes | RuntimeError]:
+        page = self._open_page()
+        replies = page.evaluate(
+            """async ({urls, maxBytes}) => Promise.all(urls.map(async (url) => {
+                try {
+                    const response = await fetch(url, {
+                        redirect: 'error',
+                        signal: AbortSignal.timeout(25000),
+                    });
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const reader = response.body.getReader();
+                    const chunks = [];
+                    let size = 0;
+                    for (;;) {
+                        const {done, value} = await reader.read();
+                        if (done) break;
+                        size += value.length;
+                        if (size > maxBytes) {
+                            await reader.cancel();
+                            throw new Error('文件超过下载大小限制');
+                        }
+                        chunks.push(value);
+                    }
+                    const encoded = await new Promise((resolve, reject) => {
+                        const file = new FileReader();
+                        file.onload = () => resolve(file.result.split(',', 2)[1]);
+                        file.onerror = () => reject(file.error);
+                        file.readAsDataURL(new Blob(chunks));
+                    });
+                    return [url, encoded, null];
+                } catch (error) {
+                    return [url, null, String(error)];
+                }
+            }))""",
+            {"urls": urls, "maxBytes": max_bytes},
+        )
+        return {url: RuntimeError(f"{url}：{error}") if error else base64.b64decode(encoded)
+                for url, encoded, error in replies}
+
+    def _fetch_json(self, payload: dict) -> dict:
         # Run fetch in the Chromium page so it uses the browser's HTTPS stack.
-        status, body = self._page.evaluate(
+        status, body = self._open_page().evaluate(
             """async ({url, payload}) => {
                 const response = await fetch(url, {
                     method: 'POST',

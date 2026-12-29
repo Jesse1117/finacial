@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, urljoin, urlsplit
@@ -19,6 +20,7 @@ from update_nav import PUYIN_CHANNEL_CATALOG, read_products, write_catalog
 DISCLOSURE_ROOT = "https://www.spdb-wm.com/financialProducts/"
 DISCLOSURE_INDEXES = ("XXPL/XXPL.json", "cpsms/index.json")
 PARSER_VERSION = 1
+MAX_FILE_BYTES = 25_000_000
 SHARE_CODE = re.compile(r"([A-Z][A-Z0-9]?)类份额[（(]销售代码[:：]?([A-Z0-9]{4,24})[）)]")
 SELLING_BANK = re.compile(
     r"([A-Z][A-Z0-9]?)类份额(?:代理)?销售机构[:：](?:(?:销售机构)?名称[:：])?"
@@ -27,21 +29,67 @@ SELLING_BANK = re.compile(
 )
 
 
-def fetch_public_file(curl: str, url: str) -> bytes:
+def is_disclosure_url(url: str) -> bool:
     target = urlsplit(url)
-    if (target.scheme, target.netloc) != ("https", "www.spdb-wm.com") or not target.path.startswith("/financialProducts/"):
-        raise ValueError("文件地址不在浦银理财公开披露目录")
-    response = subprocess.run(
-        [curl, "--fail", "--silent", "--show-error", "--max-time", "25", "--max-filesize", "25000000", "--", url],
-        check=True, capture_output=True,
+    return (target.scheme, target.netloc) == ("https", "www.spdb-wm.com") and target.path.startswith("/financialProducts/")
+
+
+def fetch_with_curl(curl: str, url: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [curl, "--fail", "--silent", "--show-error", "--max-time", "25", "--max-filesize", str(MAX_FILE_BYTES), "--", url],
+        capture_output=True,
     )
-    return response.stdout
 
 
-def latest_documents(curl: str, registrations: set[str]) -> dict[str, dict]:
+class DisclosureFiles:
+    def __init__(self, browser: PuYinCollector, pool: ThreadPoolExecutor):
+        self.browser = browser
+        self.pool = pool
+        self.curl = shutil.which("curl.exe") or shutil.which("curl")
+
+    def read(self, urls: list[str]) -> dict[str, bytes | RuntimeError]:
+        files = {url: RuntimeError("文件地址不在浦银理财公开披露目录") for url in urls if not is_disclosure_url(url)}
+        urls = list(dict.fromkeys(url for url in urls if url not in files))
+        if self.curl:
+            jobs = {url: self.pool.submit(fetch_with_curl, self.curl, url) for url in urls}
+            retry = []
+            for url, job in jobs.items():
+                try:
+                    response = job.result()
+                except OSError as exc:
+                    files[url] = RuntimeError(f"{url}：{exc}")
+                    continue
+                if response.returncode == 0:
+                    files[url] = response.stdout
+                else:
+                    reason = response.stderr.decode("utf-8", errors="replace").strip()
+                    if response.returncode == 35:
+                        retry.append(url)
+                        if self.curl:
+                            print(f"浦银官网直连 TLS 握手失败，切换 Chromium：{reason or 'curl 错误 35'}", flush=True)
+                            self.curl = None
+                    else:
+                        files[url] = RuntimeError(f"{url}：{reason or f'curl 错误 {response.returncode}'}")
+            urls = retry
+
+        # The same Playwright page stays on the caller's thread for the scan.
+        for offset in range(0, len(urls), 3):
+            batch = urls[offset:offset + 3]
+            try:
+                files.update(self.browser.read_public_files(batch, MAX_FILE_BYTES))
+            except Exception as exc:
+                files.update({url: RuntimeError(f"Chromium 下载失败：{exc}") for url in batch})
+        return files
+
+
+def latest_documents(files: DisclosureFiles, registrations: set[str]) -> dict[str, dict]:
     latest = {}
     for index in DISCLOSURE_INDEXES:
-        for row in json.loads(fetch_public_file(curl, urljoin(DISCLOSURE_ROOT, index)))["data"]:
+        url = urljoin(DISCLOSURE_ROOT, index)
+        data = files.read([url])[url]
+        if isinstance(data, RuntimeError):
+            raise data
+        for row in json.loads(data)["data"]:
             registration = row.get("CODE")
             if registration not in registrations or row.get("TYPE") != "0101":
                 continue
@@ -81,11 +129,14 @@ def extract_share_banks(contents: bytes, registration: str) -> dict[str, list[st
     return {code: sorted(banks) for code, banks in shares.items()}
 
 
-def scan_document(curl: str, registration: str, version: dict) -> dict:
+def scan_document(files: dict[str, bytes | RuntimeError], registration: str, version: dict) -> dict:
     shares = {}
     conflicted = set()
     for url in version["documents"]:
-        for code, banks in extract_share_banks(fetch_public_file(curl, url), registration).items():
+        contents = files[url]
+        if isinstance(contents, RuntimeError):
+            raise contents
+        for code, banks in extract_share_banks(contents, registration).items():
             if code in shares and shares[code] != banks:
                 conflicted.add(code)
             shares[code] = banks
@@ -101,19 +152,22 @@ def main() -> int:
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error("--limit 必须大于 0")
-    curl = shutil.which("curl.exe") or shutil.which("curl")
-    if not curl:
-        parser.error("系统未安装 curl")
-
     registrations = set(args.registration) or {
         item["registrationCode"] for item in read_products(args.data_dir)
         if item["issuer"] == PuYinCollector.issuer and item.get("registrationCode")
     }
     path = args.data_dir / PUYIN_CHANNEL_CATALOG
+    with closing(PuYinCollector()) as browser, ThreadPoolExecutor(max_workers=3) as pool:
+        return scan_channels(path, registrations, args.limit, DisclosureFiles(browser, pool), pool)
+
+
+def scan_channels(
+    path: Path, registrations: set[str], limit: int | None, files: DisclosureFiles, pool: ThreadPoolExecutor,
+) -> int:
     try:
         catalog = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        versions = latest_documents(curl, registrations)
-    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        versions = latest_documents(files, registrations)
+    except (ValueError, OSError, RuntimeError) as exc:
         print(f"加载浦银公开说明书目录失败：{exc}", flush=True)
         return 1
 
@@ -123,23 +177,24 @@ def main() -> int:
         or any(catalog.get(registration, {}).get(key) != value for key, value in version.items())
     ]
     targets.sort(key=lambda item: (item[1]["published"], item[0]), reverse=True)
-    if args.limit is not None:
-        targets = targets[:args.limit]
+    if limit is not None:
+        targets = targets[:limit]
     print(f"浦银母产品 {len(registrations)} 个，找到说明书 {len(versions)} 个，本次扫描 {len(targets)} 个", flush=True)
     scanned = failed = 0
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        batch_size = 24
-        for offset in range(0, len(targets), batch_size):
-            jobs = {registration: pool.submit(scan_document, curl, registration, version)
-                    for registration, version in targets[offset:offset + batch_size]}
-            for registration, job in jobs.items():
-                try:
-                    catalog[registration] = job.result()
-                    scanned += 1
-                except Exception as exc:
-                    failed += 1
-                    if failed <= 5:
-                        print(f"{registration} 说明书读取失败：{exc}", flush=True)
+    for offset in range(0, len(targets), 3):
+        batch = targets[offset:offset + 3]
+        contents = files.read([url for _, version in batch for url in version["documents"]])
+        jobs = {registration: pool.submit(scan_document, contents, registration, version)
+                for registration, version in batch}
+        for registration, job in jobs.items():
+            try:
+                catalog[registration] = job.result()
+                scanned += 1
+            except Exception as exc:
+                failed += 1
+                if failed <= 5:
+                    print(f"{registration} 说明书读取失败：{exc}", flush=True)
+        if (scanned + failed) % 24 == 0 or scanned + failed == len(targets):
             write_catalog(path, dict(sorted(catalog.items())))
             print(f"本轮已处理 {scanned + failed}/{len(targets)}，失败 {failed} 个", flush=True)
     codes = {code for document in catalog.values() for code, banks in document["shares"].items()
