@@ -485,7 +485,9 @@ def defer_puyin_batch(retries: TimeoutRetries, batch: list[dict], exc: Exception
                     partial(retry_puyin_latest, retries.store, product))
 
 
-def update_latest(store: FinanceStore, products: list[dict], *, retries: TimeoutRetries | None = None) -> bool:
+def update_latest(
+    store: FinanceStore, products: list[dict], *, retries: TimeoutRetries | None = None, all_puyin: bool = False,
+) -> bool:
     """更新最新净值，并保存同一分享页响应已经返回的历史。"""
     success = True
     jiaoyin = JiaoYinCollector()
@@ -526,7 +528,7 @@ def update_latest(store: FinanceStore, products: list[dict], *, retries: Timeout
         issuer_products = {
             cache_key(item): item for item in products
             if item.get("issuer") == collector.issuer
-            and (not is_puyin or bocom_share_register_code(item, jiaoyin))
+            and (not is_puyin or all_puyin or bocom_share_register_code(item, jiaoyin))
         }
         if not issuer_products:
             continue
@@ -819,7 +821,7 @@ def update_schroder_history(store: FinanceStore, *, interactive: bool = False) -
 
 def refresh_all_latest(
     db_path: Path, *, with_history: bool = False, history_only: bool = False,
-    prune_only: bool = False, schroder_only: bool = False, interactive: bool = False,
+    prune_only: bool = False, schroder_only: bool = False, puyin_only: bool = False, interactive: bool = False,
 ) -> int:
     """运行一次更新。返回 0 表示成功，1 表示更新有失败，2 表示已有任务。"""
     db_path = db_path.resolve()
@@ -840,7 +842,9 @@ def refresh_all_latest(
 
         store = FinanceStore(db_path)
         products = []
-        if not schroder_only or prune_only:
+        if puyin_only:
+            products = [item for item in read_products(db_path.parent) if item.get("issuer") == PuYinCollector.issuer]
+        elif not schroder_only or prune_only:
             catalog = read_products(db_path.parent, include_long_holding=True)
             deleted = store.prune_long_holding_products(catalog)
             log_update(f"[nav-update] 已清理最短持有期超过 {MAX_HOLDING_DAYS} 天的产品：{deleted} 个")
@@ -858,12 +862,13 @@ def refresh_all_latest(
             log_update(f"[nav-update] 开始更新最新净值 {db_path}")
             if schroder_only:
                 products = list(read_schroder_catalog(db_path.parent).values())
-            success = update_latest(store, products, retries=retries)
+            success = update_latest(store, products, retries=retries, all_puyin=puyin_only)
         if with_history or history_only or interactive:
             log_update(f"[history-sync] 开始全量补拉历史净值 {db_path}")
             if not schroder_only:
                 success = update_history(store, products, retries=retries) and success
-            success = update_schroder_history(store, interactive=interactive) and success
+            if not puyin_only:
+                success = update_schroder_history(store, interactive=interactive) and success
         success = retries.run() and success
         log_ward_counts(db_path.parent / BOCOM_TAG_CACHE)
         log_update("[nav-update] 更新完成" if success else "[nav-update] 部分更新失败，请查看以上日志")
@@ -877,17 +882,20 @@ def main() -> int:
         help="包含 products.json 和 finance.db 的目录（默认使用项目的 data 目录）",
     )
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--with-history", action="store_true", help="更新最新净值并补拉全部产品的历史净值")
-    mode.add_argument("--history-only", action="store_true", help="只运行全部产品的历史净值补拉")
+    mode.add_argument("--with-history", action="store_true", help="更新最新净值并补拉所选机构的历史净值")
+    mode.add_argument("--history-only", action="store_true", help="只补拉所选机构的历史净值")
     mode.add_argument("--prune-only", action="store_true", help="只清理最短持有期超过 30 天的产品和净值")
-    parser.add_argument("--issuer", choices=["all", "schroder"], default="all", help="更新全部机构，或只更新施罗德交银理财")
+    parser.add_argument("--issuer", choices=["all", "schroder", "puyin"], default="all", help="更新全部机构，或只更新施罗德交银理财 / 浦银理财")
     parser.add_argument("--interactive", action="store_true", help="打开浏览器，由操作员完成施罗德披露页面的安全验证")
     args = parser.parse_args()
     if args.interactive and (args.issuer != "schroder" or args.prune_only):
         parser.error("--interactive 仅适用于 --issuer schroder")
+    if args.prune_only and args.issuer == "puyin":
+        parser.error("--prune-only 清理全库，请移除 --issuer puyin")
     try:
         return refresh_all_latest(args.data_dir / "finance.db", prune_only=args.prune_only,
-                                  schroder_only=args.issuer == "schroder", interactive=args.interactive,
+                                  schroder_only=args.issuer == "schroder", puyin_only=args.issuer == "puyin",
+                                  interactive=args.interactive,
                                   with_history=args.with_history, history_only=args.history_only)
     except (OSError, ValueError, sqlite3.Error) as exc:
         log_update(f"[nav-update] 更新失败：{exc}", file=sys.stderr)
