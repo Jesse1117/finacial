@@ -18,9 +18,9 @@ from unicodedata import normalize
 from urllib.parse import parse_qs, urlparse
 
 from auth import AuthStore, RegistrationUnavailable, SessionStore
-from collectors import NingBoCollector
+from collectors import NingBoCollector, PuYinCollector
 from storage import MAX_HOLDING_DAYS, FinanceStore, normalize_nav_date
-from update_nav import BOCOM_CATALOG, BOCOM_TAG_CACHE, PUYIN_CHANNEL_CATALOG, SCHRODER_CATALOG, SCHRODER_SEED_CATALOG, cache_key, log_update, read_products as read_nav_products, refresh_all_latest
+from update_nav import BOCOM_CATALOG, BOCOM_TAG_CACHE, PUYIN_CHANNEL_CATALOG, SCHRODER_CATALOG, SCHRODER_SEED_CATALOG, cache_key, log_update, read_products as read_nav_products, refresh_all_latest, resolve_puyin_share
 
 
 RESOURCE_DIR = Path(__file__).resolve().parent
@@ -69,10 +69,8 @@ def save_discovered_product(product: dict) -> None:
         temp_file.replace(DISCOVERED_PRODUCTS_FILE)
 
 
-def discover_nbcb_product(keyword: str, issuer: str) -> dict | None:
+def discover_nbcb_product(keyword: str) -> dict | None:
     """Resolve an exact Ningbo Bank directory code once, then use local storage."""
-    if issuer and issuer != "宁波银行":
-        return None
     code = keyword.strip()
     # 宁波银行公开销售代码为 10 位数字；只在完整代码输入后访问官网，
     # 避免用户逐字输入时对每个前缀都发起请求。
@@ -89,10 +87,11 @@ def discover_nbcb_product(keyword: str, issuer: str) -> dict | None:
     except Exception as exc:
         print(f"[nbcb-product-lookup] {code} failed: {exc}", flush=True)
         product = None
-    with PRODUCT_CACHE_LOCK:
-        NBCB_LOOKUP_CACHE[normalized] = product
     if product:
         save_discovered_product(product)
+        product = resolve_puyin_share(product)
+    with PRODUCT_CACHE_LOCK:
+        NBCB_LOOKUP_CACHE[normalized] = product
     return product
 
 
@@ -339,7 +338,8 @@ def matches_keyword(product: dict, terms: list[str]) -> bool:
 
 
 def build_product_results(params: dict[str, list[str]]) -> list[dict]:
-    products = read_products()
+    catalog = read_products()
+    products = catalog
     issuer = params.get("issuer", [""])[0]
     risk = params.get("risk", [""])[0]
     raw_keyword = normalize_search(params.get("keyword", [""])[0]).strip()
@@ -358,10 +358,18 @@ def build_product_results(params: dict[str, list[str]]) -> list[dict]:
         except ValueError:
             pass
 
-    # Try the official directory only when the local search found no match.
-    if not products and (not issuer or issuer == "宁波银行") and re.fullmatch(r"\d{10}", raw_keyword):
-        discovered = discover_nbcb_product(raw_keyword, issuer)
-        if discovered:
+    # Look up new codes only. Filters can hide a share already in the catalog.
+    if (
+        not products and issuer in ("", "宁波银行", PuYinCollector.issuer)
+        and re.fullmatch(r"\d{10}", raw_keyword)
+        and not any(
+            raw_keyword == item.get(field)
+            for item in catalog
+            for field in ("productCode", "saleCode", "nbcbSaleCode")
+        )
+    ):
+        discovered = discover_nbcb_product(raw_keyword)
+        if discovered and (not issuer or discovered["issuer"] == issuer):
             try:
                 within_holding_limit = not max_days_raw or discovered.get("holdingDays", 0) <= int(max_days_raw)
             except ValueError:

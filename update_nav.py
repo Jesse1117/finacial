@@ -173,13 +173,39 @@ def read_schroder_catalog(data_dir: Path) -> dict[str, dict]:
     return products
 
 
+def resolve_puyin_share(product: dict) -> dict:
+    """Route a Ningbo-discovered PuYin share to its issuer's NAV collector."""
+    if product.get("issuer") != "宁波银行" or product.get("managerName") not in (
+        PuYinCollector.issuer, "浦银理财有限责任公司",
+    ):
+        return product
+    code = product["productCode"]
+    return {**product, "issuer": PuYinCollector.issuer, "fundCode": code, "subFlag": "S",
+            "saleCode": code, "nbcbSaleCode": code}
+
+
 def read_products(data_dir: Path, *, include_long_holding: bool = False) -> list[dict]:
     catalog = data_dir / "products.json"
     with catalog.open("r", encoding="utf-8") as handle:
         products = json.load(handle)
+    puyin_by_share = {
+        str(code).strip(): item
+        for item in products if item.get("issuer") == PuYinCollector.issuer
+        for code in (item.get("saleCode") or item.get("fundCode") or item.get("productCode"),
+                     item.get("nbcbSaleCode"))
+        if code
+    }
     try:
         with (data_dir / "discovered-products.json").open("r", encoding="utf-8") as handle:
-            products.extend(json.load(handle))
+            for item in json.load(handle):
+                product = resolve_puyin_share(item)
+                code = str(item.get("productCode") or "").strip()
+                official = puyin_by_share.get(code)
+                if item.get("issuer") == "宁波银行" and official and (
+                    product is not item or str(official.get("nbcbSaleCode") or "").strip() == code
+                ):
+                    continue
+                products.append(product)
     except FileNotFoundError:
         pass
     products.extend(read_schroder_catalog(data_dir).values())
